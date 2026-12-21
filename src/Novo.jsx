@@ -1,0 +1,124 @@
+// Telas acrescentadas ao app: Hoje, Captação, Lote, Contagem do caixa e Regras.
+import { useState } from "react";
+import { resumoHoje, lote, caixaAtual, podeRetirar, sobra, funil, contatosDaSemana } from "./lib/regras";
+import { mudarStatus, ETAPAS, ORIGENS, origemCurta } from "./lib/modelo";
+import { mensagem, linkWhats } from "./lib/mensagens";
+import { hoje } from "./lib/datas";
+import { r } from "./lib/calculos";
+
+const brl = v => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const num = v => Number(String(v).replace(",", ".")) || 0;
+const VINHO = "#5c1c2d";
+const cartao = { background: "#fff", color: "#111", border: "1px solid #e5e7eb", borderRadius: 12, padding: 20, marginBottom: 16 };
+const titulo = { fontWeight: 800, fontSize: 15, marginBottom: 12, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 };
+const btn = { padding: "8px 14px", borderRadius: 8, border: `1px solid ${VINHO}`, background: VINHO, color: "#fff", fontWeight: 700, fontSize: 12.5, cursor: "pointer", whiteSpace: "nowrap" };
+const entrada = { padding: "9px 12px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 14, minWidth: 0 };
+const linha = { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, padding: "10px 0", borderTop: "1px solid #f0f0f0" };
+const grade = { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))", gap: 12, marginBottom: 16 };
+const abrir = (tel, texto) => window.open(linkWhats(tel, texto), "_blank", "noopener");
+
+function Numero({ rotulo, valor, nota, cor }) {
+  return <div style={{ ...cartao, marginBottom: 0, borderTop: `4px solid ${cor || "#111"}` }}>
+    <div style={{ fontSize: 11, color: "#6b7280", fontWeight: 700, textTransform: "uppercase" }}>{rotulo}</div>
+    <div style={{ fontSize: 24, fontWeight: 800 }}>{valor}</div><div style={{ fontSize: 12, color: "#6b7280" }}>{nota}</div></div>;
+}
+
+export function PageHoje({ db, setDb, onNavigate }) {
+  const h = resumoHoje(db), g = db.regras;
+  const [rev, setRev] = useState(null);
+  const agir = a => {
+    if (a.ir === "revisao") return setRev({ vendeu: "", travou: "", proximo: "" });
+    if (a.mensagem) {
+      const p = db.pedidos.find(x => x.id === a.pedidoId), c = db.clientes.find(x => x.id === p.clienteId);
+      abrir(c?.telefone || p.telefone, mensagem(a.mensagem, p));
+      if (a.mensagem === "posvenda") setDb(d => ({ ...d, pedidos: d.pedidos.map(x => x.id === p.id ? { ...x, posVendaEm: hoje() } : x) }));
+      return;
+    }
+    onNavigate({ financeiro: "caixa", clientes: "crm" }[a.ir] || a.ir);
+  };
+  return <div>
+    <div style={{ fontSize: 18, fontWeight: 700, marginBottom: 14, borderLeft: `5px solid ${VINHO}`, paddingLeft: 12 }} role="status">{h.frase}</div>
+    <div style={grade}>
+      <Numero rotulo="Lote do mês" valor={`${h.lote.vagas} de ${g.loteMin}–${g.loteMax}`} nota={h.lote.comprado ? "lote comprado" : `vagas com 50% pago · meta ${h.meta}`} />
+      <Numero rotulo="Caixa" valor={h.caixa === null ? "—" : brl(h.caixa)} nota={`mínimo ${brl(g.caixaMinimo)}`} cor={h.caixa !== null && h.caixa < g.caixaMinimo ? "#dc2626" : VINHO} />
+      <Numero rotulo="Lucro do mês" valor={brl(h.lucro)} nota={`retirada ${brl(g.retirada)}`} />
+      <Numero rotulo="A receber vencido" valor={brl(h.totalVencido)} nota={`${h.qtdVencidos} pedido(s)`} cor={h.totalVencido > 0 ? "#dc2626" : "#16a34a"} />
+    </div>
+    <div style={cartao}><div style={titulo}>O que fazer hoje</div>
+      {h.acoes.length === 0 && <p style={{ color: "#6b7280" }}>Nada pendente.</p>}
+      {h.acoes.map((a, i) => <div key={i} style={linha}><div><b>{a.titulo}</b><div style={{ fontSize: 12.5, color: "#6b7280" }}>{a.detalhe}</div></div><button style={btn} onClick={() => agir(a)}>{a.botao}</button></div>)}
+    </div>
+    {rev && <div style={cartao}><div style={titulo}>Revisão da semana</div>
+      {[["vendeu", "O que vendeu?"], ["travou", "O que travou?"], ["proximo", "Próximo passo"]].map(([k, l]) =>
+        <label key={k} style={{ display: "block", marginBottom: 8, fontSize: 13 }}>{l}<textarea style={{ ...entrada, width: "100%" }} value={rev[k]} onChange={e => setRev({ ...rev, [k]: e.target.value })} /></label>)}
+      <button style={btn} onClick={() => { setDb(d => ({ ...d, revisoes: [...(d.revisoes || []), { ...rev, data: hoje() }] })); setRev(null); }}>Salvar revisão</button></div>}
+  </div>;
+}
+
+export function PageCaptacao({ db, setDb }) {
+  const [f, setF] = useState({ nome: "", telefone: "", origem: "Grupo" });
+  const semana = contatosDaSemana(db), meta = db.regras.contatosSemana;
+  const salvar = e => {
+    e.preventDefault();
+    if (!f.nome.trim()) return;
+    setDb(d => {
+      const id = d.clientes.reduce((m, c) => Math.max(m, c.id), Number(d.nextId) || 0) + 1;
+      return { ...d, nextId: id, clientes: [...d.clientes, { id, nome: f.nome.trim(), telefone: f.telefone, origem: f.origem, status: "Ativo", estagioComercial: "Interessado", cidade: "", instagram: "", observacoes: "", creditoLimite: 0, valorEmAberto: 0, situacaoPagamento: "Neutro", criadoEm: hoje(), timeline: [] }] };
+    });
+    setF({ nome: "", telefone: "", origem: f.origem });
+  };
+  const leads = db.clientes.filter(c => ETAPAS.indexOf(funil(db, c)) < 2 && c.estagioComercial !== "Cliente");
+  return <div>
+    <div style={grade}><Numero rotulo="Contatos na semana" valor={`${semana} de ${meta}`} cor={VINHO} />
+      {ETAPAS.map(x => <Numero key={x} rotulo={x} valor={db.clientes.filter(c => funil(db, c) === x).length} />)}</div>
+    <div style={cartao}><div style={titulo}>Registrar contato</div>
+      <form onSubmit={salvar} style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+        <input style={entrada} aria-label="Nome" placeholder="Nome" value={f.nome} onChange={e => setF({ ...f, nome: e.target.value })} required />
+        <input style={entrada} aria-label="WhatsApp" placeholder="WhatsApp com DDD" inputMode="tel" value={f.telefone} onChange={e => setF({ ...f, telefone: e.target.value })} />
+        <select style={entrada} aria-label="Origem" value={f.origem} onChange={e => setF({ ...f, origem: e.target.value })}>{ORIGENS.map(o => <option key={o}>{o}</option>)}</select>
+        <button style={btn}>Adicionar</button></form></div>
+    <div style={cartao}><div style={titulo}>Para conversar</div>
+      {leads.length === 0 && <p style={{ color: "#6b7280" }}>Nenhum interessado aberto.</p>}
+      {leads.map(c => <div key={c.id} style={linha}><div><b>{c.nome}</b><div style={{ fontSize: 12.5, color: "#6b7280" }}>{funil(db, c)} · {origemCurta(c.origem || "")}</div></div>
+        <button style={btn} onClick={() => { abrir(c.telefone, `Oi, ${c.nome.split(" ")[0]}! Qual time e tamanho de camisa você procura?`); setDb(d => ({ ...d, clientes: d.clientes.map(x => x.id === c.id ? { ...x, etapa: ETAPAS[1] } : x) })); }}>Chamar</button></div>)}</div>
+    <div style={cartao}><div style={titulo}>Por origem</div>{ORIGENS.map(o => {
+      const g = db.clientes.filter(c => origemCurta(c.origem || "") === o);
+      return <div key={o} style={linha}><b>{o}</b><span>{g.length} contatos · {g.filter(c => ETAPAS.indexOf(funil(db, c)) >= 2).length} compraram</span></div>;
+    })}</div>
+  </div>;
+}
+
+export function CartaoLote({ db, setDb }) {
+  const l = lote(db), g = db.regras;
+  const comprar = () => {
+    const custo = r(l.pagos.filter(p => p.status === "Confirmado").reduce((a, p) => a + (Number(p.custoProduto) || 0) * (p.qtd || 1), 0));
+    if (!window.confirm(`Marcar como comprado e lançar saída de ${brl(custo)} no caixa?`)) return;
+    const ids = new Set(l.pagos.filter(p => p.status === "Confirmado").map(p => p.id));
+    setDb(d => ({ ...d, nextId: d.nextId + 1, pedidos: d.pedidos.map(p => ids.has(p.id) ? mudarStatus(p, "Comprado") : p),
+      caixa: [...d.caixa, { id: d.nextId + 1, data: hoje(), registradoEm: new Date().toISOString(), tipo: "Saída", categoria: "Produto / Estoque", descricao: `Compra do lote ${l.mes}`, valor: custo, jaNoPedido: true }] }));
+  };
+  return <div style={cartao}><div style={titulo}><span>Lote {l.mes.split("-").reverse().join("/")}: {l.vagas} vagas pagas (mín. {g.loteMin}, máx. {g.loteMax})</span>
+    {l.pagos.some(p => p.status === "Confirmado") && <button style={btn} onClick={comprar}>Marcar como comprado</button>}</div>
+    <div style={{ height: 8, background: "#eee", borderRadius: 9 }}><div style={{ height: 8, borderRadius: 9, background: VINHO, width: `${Math.min(100, l.vagas / g.loteMax * 100)}%` }} /></div>
+    <div style={{ fontSize: 12, color: "#6b7280", marginTop: 8 }}>Fecha dia {g.diaFecha}, compra até dia {g.diaCompra}.{l.excedente > 0 ? ` ${l.excedente} acima do máximo vão para o próximo lote.` : ""}</div></div>;
+}
+
+export function CartaoCaixaReal({ db, setDb }) {
+  const [saldo, setSaldo] = useState("");
+  const cx = caixaAtual(db), ret = podeRetirar(db);
+  return <div style={cartao}><div style={titulo}><span>Caixa real: {cx === null ? "ainda não contado" : brl(cx)}</span>
+    <button style={{ ...btn, opacity: ret.pode ? 1 : 0.4 }} disabled={!ret.pode} title={ret.motivo} onClick={() => setDb(d => ({ ...d, nextId: d.nextId + 1, caixa: [...d.caixa, { id: d.nextId + 1, data: hoje(), registradoEm: new Date().toISOString(), tipo: "Saída", categoria: "Outros", descricao: "Retirada do mês", retirada: true, valor: d.regras.retirada, jaNoPedido: true }] }))}>Registrar retirada</button></div>
+    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}><input style={entrada} inputMode="decimal" aria-label="Saldo contado" placeholder="Dinheiro contado hoje" value={saldo} onChange={e => setSaldo(e.target.value)} />
+      <button style={btn} onClick={() => { if (saldo.trim()) { setDb(d => ({ ...d, caixaConferido: { valor: num(saldo), data: hoje(), registradoEm: new Date().toISOString() } })); setSaldo(""); } }}>Salvar saldo</button></div>
+    {cx !== null && <div style={{ marginTop: 10, fontSize: 13 }}>{sobra(db).map(s => <div key={s.nome}>{s.ok ? "✓" : "○"} {s.nome}</div>)}</div>}
+    {!ret.pode && <div style={{ fontSize: 12, color: "#6b7280", marginTop: 8 }}>{ret.motivo}</div>}</div>;
+}
+
+const CAMPOS = { retirada: "Retirada mensal", caixaMinimo: "Caixa mínimo", caixaAlvo: "Caixa alvo", estoqueMaximo: "Estoque máximo", loteMin: "Lote mínimo", loteMax: "Lote máximo", diaFecha: "Dia que fecha o lote", diaCompra: "Dia limite de compra", diaExtensao: "Dia da extensão", preco: "Preço padrão", custoReferencia: "Custo de referência", contatosSemana: "Contatos por semana" };
+export function CartaoRegras({ db, setDb }) {
+  const [f, setF] = useState(db.regras);
+  return <div style={{ ...cartao, maxWidth: 640 }}><div style={titulo}>Regras do negócio</div>
+    <div style={grade}>{Object.entries(CAMPOS).map(([k, l]) => <label key={k} style={{ fontSize: 12, color: "#6b7280" }}>{l}<input style={{ ...entrada, width: "100%" }} inputMode="decimal" value={f[k]} onChange={e => setF({ ...f, [k]: e.target.value })} /></label>)}</div>
+    <button style={btn} onClick={() => setDb(d => ({ ...d, regras: { ...d.regras, ...Object.fromEntries(Object.keys(CAMPOS).map(k => [k, num(f[k])])) } }))}>Salvar regras</button>
+    <p style={{ fontSize: 12, color: "#6b7280" }}>Volume 2027 (jan–dez): {db.regras.plano2027.join(", ")}. Meses acima do lote máximo precisam de decisão.</p></div>;
+}
