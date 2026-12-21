@@ -1,0 +1,50 @@
+import { test, expect } from "vitest";
+import { migrar, pagar, mudarStatus, dbVazio } from "../src/lib/modelo";
+import { caixaAtual, lote, podeRetirar, resumoHoje, vencido, metaDoMes } from "../src/lib/regras";
+import { linkWhats } from "../src/lib/mensagens";
+
+const dia = new Date(2027, 0, 9, 12);
+const antigo = () => ({ ...dbVazio(), ecossistema: { x: 1 }, tarefas: [1, 2], clientes: [{ id: 1, nome: "Ana" }],
+  pedidos: [{ id: 2, cliente: "ana", data: "2026-12-01", status: "A Fazer", precoVenda: 100, valorRecebido: 50 },
+    { id: 3, cliente: "Bia", data: "2026-11-01", status: "Entregue", precoVenda: 100, valorRecebido: 40 }] });
+
+test("migração só acrescenta e é estável", () => {
+  const d = migrar(antigo());
+  expect(d.ecossistema).toEqual({ x: 1 });
+  expect(d.tarefas).toEqual([1, 2]);
+  expect(d.pedidos.map(p => [p.status, p.statusAntigo])).toEqual([["Confirmado", "A Fazer"], ["Entregue", "Entregue"]]);
+  expect(d.pedidos[0].clienteId).toBe(1);
+  expect(d.clientes).toHaveLength(2);
+  expect(migrar(d).pedidos).toEqual(d.pedidos);
+});
+test("entrada de 50% confirma a reserva", () => {
+  const p = { status: "Reservado", precoVenda: 159.97, pagamentos: [] };
+  expect(pagar(p, 50).status).toBe("Reservado");
+  expect(pagar(p, 79.99).status).toBe("Confirmado");
+  expect(mudarStatus(p, "Entregue", "2027-01-02").entregueEm).toBe("2027-01-02");
+});
+test("caixa parte do saldo contado", () => {
+  const d = migrar(dbVazio());
+  expect(caixaAtual(d)).toBeNull();
+  d.caixaConferido = { valor: 700, data: "2027-01-05", registradoEm: "2027-01-05T10:00:00Z" };
+  d.pedidos = [{ pagamentos: [{ valor: 999, data: "2027-01-01" }, { valor: 80, data: "2027-01-06" }] }];
+  d.caixa = [{ tipo: "Saída", valor: 30, data: "2027-01-07" }];
+  expect(caixaAtual(d)).toBe(750);
+  expect(podeRetirar(d, dia).pode).toBe(true);
+  d.caixaConferido.valor = 600;
+  expect(podeRetirar(d, dia).pode).toBe(false);
+});
+test("lote conta só quem pagou; vencidos e ações do dia", () => {
+  const d = migrar(antigo());
+  d.pedidos[0].loteId = "2027-01";
+  expect(lote(d, dia).vagas).toBe(1);
+  expect(vencido(d.pedidos[1], dia)).toBe(true);
+  const h = resumoHoje(d, dia);
+  expect(h.acoes.length).toBeLessThanOrEqual(5);
+  expect(h.acoes[0].titulo).toContain("caixa");
+  expect(h.totalVencido).toBe(60);
+  expect(metaDoMes(d, "2027-07")).toBe(10);
+});
+test("link do WhatsApp com DDI", () => {
+  expect(linkWhats("(71) 90000-0000", "oi")).toBe("https://wa.me/5571900000000?text=oi");
+});
