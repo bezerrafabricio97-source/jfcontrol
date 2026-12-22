@@ -50,7 +50,8 @@ export function podeRetirar(db, hoje = new Date()) {
 
 export const vencido = (p, hoje = new Date()) => {
   if (isCancelado(p) || isEstoque(p) || aReceber(p) <= 0) return false;
-  if (p.combinadoAte) return p.combinadoAte < isoLocal(hoje);
+  // Com data combinada, só volta a cobrar no próprio dia.
+  if (p.combinadoAte) return p.combinadoAte <= isoLocal(hoje);
   return p.status === "Entregue";
 };
 
