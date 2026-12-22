@@ -36,8 +36,11 @@ test("caixa parte do saldo contado", () => {
 });
 test("lote conta só quem pagou; vencidos e ações do dia", () => {
   const d = migrar(antigo());
-  d.pedidos[0].loteId = "2027-01";
-  expect(lote(d, dia).vagas).toBe(1);
+  d.regras.loteDesde = "2000-01-01";
+  expect(lote(d).vagas).toBe(1);
+  expect(lote(d).faltam).toBe(4);
+  const cheio = { ...d, pedidos: Array.from({ length: 7 }, (_, i) => ({ ...d.pedidos[0], id: 10 + i })) };
+  expect(lote(cheio).grupo).toHaveLength(5);
   expect(vencido(d.pedidos[1], dia)).toBe(true);
   const h = resumoHoje(d, dia);
   expect(h.acoes.length).toBeLessThanOrEqual(5);
