@@ -80,8 +80,6 @@ export function resumoHoje(db, hoje = new Date()) {
     .forEach(p => add(4, `Pós-venda: ${p.cliente}`, "Pergunte se serviu e peça indicação.", "Abrir mensagem", "pedidos", { pedidoId: p.id, mensagem: "posvenda" }));
   vendas(db).filter(p => ["Comprado", "Em transporte"].includes(p.status) && diasDesde(p.data, hoje) > 60)
     .forEach(p => add(2, `Prazo estourado: ${p.cliente}`, "Passou de 60 dias. Avise o cliente.", "Abrir mensagem", "pedidos", { pedidoId: p.id, mensagem: "atraso" }));
-  const contatos = contatosDaSemana(db, hoje);
-  if (contatos < g.contatosSemana) add(5, "Captar contatos", `${contatos} de ${g.contatosSemana} nesta semana.`, "Registrar contato", "captacao");
   if (!db.revisoes?.some(x => x.data >= semIni(hoje))) add(6, "Revisão da semana (2 minutos)", "O que vendeu, o que travou e o próximo passo.", "Fazer revisão", "revisao");
   acoes.sort((a, b) => a.prioridade - b.prioridade);
 
