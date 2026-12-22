@@ -52,7 +52,6 @@ export function PageHoje({ db, setDb, onNavigate }) {
       <Numero rotulo="Lucro do mês" valor={brl(h.lucro)} />
       <Numero rotulo="A receber vencido" valor={brl(h.totalVencido)} nota={`${h.qtdVencidos} pedido(s)`} cor={h.totalVencido > 0 ? "#dc2626" : "#16a34a"} />
     </div>
-    <MetaCaixa db={db} />
     <div style={cartao}><div style={titulo}>O que fazer hoje</div>
       {h.acoes.length === 0 && <p style={{ color: "#6b7280" }}>Nada pendente.</p>}
       {h.acoes.map((a, i) => <div key={i} style={{ ...linha, flexWrap: "wrap", gap: 8 }}><div style={{ flex: 1, minWidth: 180 }}><b>{a.titulo}</b><div style={{ fontSize: 12.5, color: "#6b7280" }}>{a.detalhe}</div></div>
