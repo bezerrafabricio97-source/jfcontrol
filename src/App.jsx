@@ -5,7 +5,7 @@ import { r, isEstoque, lucroPedido, aReceber, totaisDoMes, estoque, ajustarEstoq
 import { DB_KEY, carregar, salvar } from "./lib/armazenamento";
 import logoT11 from "./assets/logo-t11.png";
 import { migrar, aoSalvar } from "./lib/modelo";
-import { PageHoje, PageCaptacao, CartaoLote, CartaoCaixaReal, CartaoRegras } from "./Novo";
+import { PageHoje, PageCaptacao, PageNotas, CartaoLote, CartaoCaixaReal, CartaoRegras } from "./Novo";
 import { PaginaBackup, TelaErroDados, TelaAcesso, temSenha, ultimoBackup } from "./Protecao";
 
 const TAMANHOS = ["P","M","G","GG","XGG"];
@@ -1456,7 +1456,6 @@ function PageCentralWork({db,setDb,onNavigate}){
       </div>
       <CentralComando db={db} setDb={setDb} onNavigate={onNavigate} emTransp={emTransp} atrasados={atrasados}
         estoqueCritico={estoqueCritico} vendasSemana={vendasSemana} metaSemana={metaSemana}/>
-      <CalendarioComercial db={db}/>
       <CheckinDiario db={db} setDb={setDb}/>
     </div>
   );
@@ -1504,10 +1503,9 @@ function PageDashboard({db,setDb,onNavigate}){
   return(
     <div style={{display:"flex",flexDirection:"column",gap:16}}>
       {/* Hero */}
-      <div style={{background:"linear-gradient(135deg,#0d0d0d 0%,#0d0d0d 100%)",borderRadius:14,
-        padding:"24px 32px",display:"flex",justifyContent:"center",alignItems:"center",
-        minHeight:96,boxShadow:"0 4px 24px rgba(0,0,0,0.2)"}}>
-        <img src={logoT11} alt="T11 Sports" style={{background:"#fff",borderRadius:8,padding:4,height:56,width:"auto",objectFit:"contain"}}/>
+      <div style={{background:"#fff",border:"1px solid #e5e7eb",borderTop:"4px solid #5c1c2d",borderRadius:12,
+        padding:"18px 24px",display:"flex",justifyContent:"center",alignItems:"center"}}>
+        <img src={logoT11} alt="T11 Sports" style={{height:110,width:"auto",maxWidth:"100%",objectFit:"contain"}}/>
       </div>
 
       {/* 4 KPIs operacionais — clicáveis, levam direto para Pedidos já filtrado */}
@@ -1536,59 +1534,6 @@ function PageDashboard({db,setDb,onNavigate}){
             </div>
           );
         })}
-      </div>
-
-      {/* Visão geral — CRM e Academia, clicáveis, levam pra tela completa */}
-      <div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:14}}>
-        {(()=>{
-          const clientesTotal=db.clientes.length;
-          const clientesAtivos90=db.clientes.filter(c=>situacaoRecenciaCliente(c,db.pedidos)==="Ativo").length;
-          const clientesRecorrentes=db.clientes.filter(c=>pedidosDoCliente(c,db.pedidos).length>=2).length;
-          const clientesDevendo=db.clientes.filter(c=>deveCliente(c,db.pedidos)>0).length;
-          return(
-            <div onClick={()=>onNavigate&&onNavigate("crm")} style={{background:"#fff",border:"1px solid #e5e7eb",
-              borderRadius:10,padding:"16px 18px",cursor:"pointer",transition:"all 0.15s"}}>
-              <div style={{fontSize:12,fontWeight:800,color:"#6b7280",textTransform:"uppercase",
-                letterSpacing:"0.4px",marginBottom:12}}>👥 CRM</div>
-              <div style={{display:"grid",gridTemplateColumns:"repeat(4,minmax(0,1fr))",gap:8}}>
-                {[["Clientes",clientesTotal,"#111"],["Ativos (90d)",clientesAtivos90,"#16a34a"],
-                  ["Recorrentes",clientesRecorrentes,"#2563eb"],["Devendo",clientesDevendo,clientesDevendo>0?"#dc2626":"#16a34a"]]
-                  .map(([lbl,val,cor])=>(
-                  <div key={lbl}>
-                    <div style={{fontSize:19,fontWeight:800,color:cor}}>{val}</div>
-                    <div style={{fontSize:10.5,color:"#9ca3af",marginTop:2}}>{lbl}</div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          );
-        })()}
-        {(()=>{
-          const nivel=calcularNivelAcademia(db.academia.xp);
-          const modulosConcluidos=db.academia.modulos.filter(m=>m.aulas.length>0&&m.aulas.every(a=>a.concluida)).length;
-          return(
-            <div onClick={()=>onNavigate&&onNavigate("academia")} style={{background:"#fff",border:"1px solid #e5e7eb",
-              borderRadius:10,padding:"16px 18px",cursor:"pointer",transition:"all 0.15s"}}>
-              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
-                <div style={{fontSize:12,fontWeight:800,color:"#6b7280",textTransform:"uppercase",
-                  letterSpacing:"0.4px"}}>🎓 Academia</div>
-                <div style={{fontSize:11,fontWeight:700,color:"#d4af37"}}>{nivel.titulo}</div>
-              </div>
-              <div style={{height:6,background:"#f3f4f6",borderRadius:4,overflow:"hidden",marginBottom:10}}>
-                <div style={{width:`${nivel.progresso}%`,height:"100%",background:"#d4af37"}}/>
-              </div>
-              <div style={{display:"grid",gridTemplateColumns:"repeat(3,minmax(0,1fr))",gap:8}}>
-                {[["XP",db.academia.xp,"#111"],["Sequência",`${db.academia.diasConsecutivos||0}d`,"#f97316"],
-                  ["Módulos",`${modulosConcluidos}/${db.academia.modulos.length}`,"#16a34a"]].map(([lbl,val,cor])=>(
-                  <div key={lbl}>
-                    <div style={{fontSize:16,fontWeight:800,color:cor}}>{val}</div>
-                    <div style={{fontSize:10.5,color:"#9ca3af",marginTop:2}}>{lbl}</div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          );
-        })()}
       </div>
 
       {/* Pedidos do mês — aparece ANTES dos KPIs mensais */}
@@ -2125,6 +2070,7 @@ function PagePedidos({db,onAdd,onEdit,onDelete,onUpdateMeta,statusInicial,mesIni
                           )}
                           <div style={{fontWeight:700,color:"#111",fontSize:13,
                             overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{p.cliente}</div>
+                          {p.loteNum&&<span style={{fontSize:10,fontWeight:800,color:"#5c1c2d",background:"#f6eef0",borderRadius:9,padding:"1px 7px",whiteSpace:"nowrap"}}>Lote {p.loteNum}</span>}
                         </div>
                         {p.captacao&&<div style={{fontSize:10.5,color:"#9ca3af",marginTop:2}}>Captação: {p.captacao}</div>}
                       </td>
@@ -3860,40 +3806,36 @@ const ICONS = {
   moon:<path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z"/>,
 };
 
-const MENU_EMOJI = {
-  dashboard:"📊",
-  central_work:"🧭",
-  estoque:"📦",
-  pedidos:"🛒",
-  crm:"👥",
-  gestao:"📋",
-  custo:"💰",
-  caixa:"🏦",
-  tarefas:"💻",
-  fornecedor:"🚚",
-  ecossistema:"🚀",
-  academia:"🎓",
-  backup:"💾",
+const ICONES_MENU = {
+  hoje:"M12 3v2M12 19v2M3 12h2M19 12h2M12 8a4 4 0 100 8 4 4 0 000-8z",
+  dashboard:"M4 4h7v9H4zM13 4h7v5h-7zM13 11h7v9h-7zM4 15h7v5H4z",
+  pedidos:"M6 7h13l-1.5 9h-10zM6 7L5 3H3M9 20h.01M17 20h.01",
+  crm:"M9 11a4 4 0 100-8 4 4 0 000 8zM2 21v-2a5 5 0 015-5h4a5 5 0 015 5v2M17 4a4 4 0 010 7M22 21v-2a5 5 0 00-3-4.5",
+  ecossistema:"M12 3a9 9 0 100 18 9 9 0 000-18zM12 8a4 4 0 100 8 4 4 0 000-8z",
+  estoque:"M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10",
+  custo:"M12 2v20M17 6H9.5a3 3 0 000 6h5a3 3 0 010 6H6",
+  notas:"M5 3h14v18H5zM9 8h6M9 12h6M9 16h3",
+  central_work:"M12 3a9 9 0 100 18 9 9 0 000-18zM15.5 8.5l-2 5-5 2 2-5z",
+  backup:"M12 9a3 3 0 100 6 3 3 0 000-6zM4 12h2M18 12h2M12 4v2M12 18v2M6.3 6.3l1.4 1.4M16.3 16.3l1.4 1.4M17.7 6.3l-1.4 1.4M7.7 16.3l-1.4 1.4",
 };
-
 function MenuIco({k}){
-  return <span style={{fontSize:16,lineHeight:1,width:18,display:"inline-flex",
-    justifyContent:"center"}}>{MENU_EMOJI[k]||"•"}</span>;
+  return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{flexShrink:0}}><path d={ICONES_MENU[k]}/></svg>;
 }
 
 // ── LAYOUT (Sidebar + Topbar) ──────────────────────────────────
 const MENU_PRINCIPAL=[
-  {k:"hoje",l:"Hoje",ico:"central_work"},
-  {k:"pedidos",l:"Pedidos e Lotes",ico:"pedidos"},
+  {k:"hoje",l:"Hoje",ico:"hoje"},
+  {k:"dashboard",l:"Dashboard",ico:"dashboard"},
+  {k:"pedidos",l:"Pedidos",ico:"pedidos"},
   {k:"crm",l:"Clientes",ico:"crm"},
   {k:"captacao",l:"Captação",ico:"ecossistema"},
   {k:"estoque",l:"Estoque",ico:"estoque"},
   {k:"custo",l:"Financeiro",ico:"custo"},
+  {k:"notas",l:"Anotações",ico:"notas"},
 ];
 const MENU_MAIS=[
-  {k:"dashboard",l:"Dashboard",ico:"dashboard"},
   {k:"central_work",l:"Central",ico:"central_work"},
-  {k:"tarefas",l:"Work",ico:"tarefas"},
 ];
 
 function MenuItem({item,active,onClick,escuro}){
@@ -3901,21 +3843,21 @@ function MenuItem({item,active,onClick,escuro}){
   const corAtivo = "#5c1c2d"; // bordô discreto, cor de marca do menu
   // A barra lateral é sempre escura (identidade fixa do app), então o texto/hover
   // do menu seguem sempre o estilo "escuro", não o tema claro/escuro do conteúdo.
-  const bg = active ? corAtivo : (h ? "rgba(255,255,255,0.08)" : "transparent");
-  const txt = active ? "#fff" : "#c4c1cc";
+  const bg = active ? corAtivo : (h ? "#f6eef0" : "transparent");
+  const txt = active ? "#fff" : "#2b2527";
   return(
     <div onClick={onClick} onMouseEnter={()=>setH(true)} onMouseLeave={()=>setH(false)}
-      style={{display:"flex",alignItems:"center",gap:9,padding:"6px 12px",cursor:"pointer",
-        borderRadius:8,margin:"1px 8px",background:bg,transition:"all 0.15s"}}>
+      style={{display:"flex",alignItems:"center",gap:10,padding:"9px 12px",cursor:"pointer",
+        borderRadius:8,margin:"2px 10px",background:bg,color:txt,transition:"all 0.15s"}}>
       <MenuIco k={item.ico} active={active}/>
-      <span style={{fontSize:12.5,fontWeight:active?700:500,color:txt,whiteSpace:"nowrap",
+      <span style={{fontSize:13.5,fontWeight:active?700:500,color:txt,whiteSpace:"nowrap",
         overflow:"hidden",textOverflow:"ellipsis"}}>{item.l}</span>
     </div>
   );
 }
 
 function MenuLabel({children}){
-  return<div style={{fontSize:9.5,fontWeight:800,color:"#6b6877",textTransform:"uppercase",
+  return<div style={{fontSize:9.5,fontWeight:800,color:"#8b8285",textTransform:"uppercase",
     letterSpacing:"0.6px",padding:"7px 14px 3px"}}>{children}</div>;
 }
 
@@ -3925,14 +3867,10 @@ function Sidebar({page,setPage,onLogout,open,onCloseMobile,escuro,setEscuro}){
   // A barra lateral é sempre escura — identidade fixa do app, não depende do
   // Modo Escuro (que afeta só o conteúdo da direita).
   return(
-    <div className="t11-lado" style={{width:172,minWidth:172,background:"#0d0d0d",borderRight:"1px solid #262123",
+    <div className="t11-lado" style={{width:208,minWidth:208,background:"#fff",borderRight:"3px solid #5c1c2d",
       display:"flex",flexDirection:"column",height:"100vh",flexShrink:0,overflowY:"auto"}}>
-      <div style={{padding:"12px 12px 10px",borderBottom:"1px solid #262123"}}>
-        <div style={{display:"flex",alignItems:"center",gap:8}}>
-          <div style={{lineHeight:1.2,display:"flex",flexDirection:"column",justifyContent:"center",minWidth:0}}>
-            <img src={logoT11} alt="T11 Sports" style={{background:"#fff",borderRadius:8,padding:4,height:40,width:"auto",objectFit:"contain",display:"block"}}/>
-          </div>
-        </div>
+      <div style={{padding:"18px 12px 14px",borderBottom:"1px solid #ece7e9",display:"flex",justifyContent:"center"}}>
+        <img src={logoT11} alt="T11 Sports" style={{width:150,maxWidth:"100%",height:"auto",display:"block"}}/>
       </div>
       <div style={{flex:1,padding:"4px 0"}}>
         <MenuLabel>Principal</MenuLabel>
@@ -3944,10 +3882,10 @@ function Sidebar({page,setPage,onLogout,open,onCloseMobile,escuro,setEscuro}){
         <div onClick={()=>setEscuro(e=>!e)} onMouseEnter={()=>setHDark(true)} onMouseLeave={()=>setHDark(false)}
           style={{display:"flex",alignItems:"center",gap:9,padding:"6px 12px",cursor:"pointer",
             borderRadius:8,margin:"1px 8px",
-            background:hDark?"rgba(255,255,255,0.08)":"transparent",transition:"all 0.15s"}}>
+            background:hDark?"#f6eef0":"transparent",transition:"all 0.15s"}}>
           <span style={{fontSize:15,width:16,display:"inline-flex",justifyContent:"center"}}>🌙</span>
-          <span style={{fontSize:12.5,fontWeight:500,color:"#c4c1cc",flex:1}}>Modo Escuro</span>
-          <div style={{width:30,height:16,borderRadius:10,background:escuro?"#5c1c2d":"#3a3744",
+          <span style={{fontSize:12.5,fontWeight:500,color:"#2b2527",flex:1}}>Modo Escuro</span>
+          <div style={{width:30,height:16,borderRadius:10,background:escuro?"#5c1c2d":"#d5ced1",
             position:"relative",transition:"all 0.2s",flexShrink:0}}>
             <div style={{width:12,height:12,borderRadius:"50%",background:"#fff",position:"absolute",
               top:2,left:escuro?16:2,transition:"all 0.2s",boxShadow:"0 1px 3px rgba(0,0,0,0.3)"}}/>
@@ -3958,7 +3896,7 @@ function Sidebar({page,setPage,onLogout,open,onCloseMobile,escuro,setEscuro}){
             display:"flex",alignItems:"center",justifyContent:"center",fontWeight:800,fontSize:10.5,
             flexShrink:0}}>F</div>
           <div style={{flex:1,minWidth:0}}>
-            <div style={{fontSize:12,fontWeight:700,color:"#fff",whiteSpace:"nowrap",
+            <div style={{fontSize:12,fontWeight:700,color:"#1a1416",whiteSpace:"nowrap",
               overflow:"hidden",textOverflow:"ellipsis"}}>Fabrício</div>
             <div style={{fontSize:9.5,color:"#8a8794"}}>Administrador</div>
           </div>
@@ -3974,7 +3912,7 @@ function Sidebar({page,setPage,onLogout,open,onCloseMobile,escuro,setEscuro}){
 }
 
 const PAGE_TITLES={
-  hoje:"Hoje", captacao:"Captação", dashboard:"Dashboard", central_work:"Central", estoque:"Estoque", pedidos:"Pedidos", crm:"Clientes",
+  hoje:"Hoje", notas:"Anotações", captacao:"Captação", dashboard:"Dashboard", central_work:"Central", estoque:"Estoque", pedidos:"Pedidos", crm:"Clientes",
   custo:"Financeiro", caixa:"Financeiro", tarefas:"Work", fornecedor:"Fornecedores", ecossistema:"Ecossistema",
   academia:"Academia", backup:"Configurações",
 };
@@ -4075,23 +4013,6 @@ export default function App(){
     window.addEventListener("storage",h);return()=>window.removeEventListener("storage",h);
   },[]);
 
-  // Motor de missões automáticas: outros módulos (Pedidos, Estoque, CRM) geram
-  // tarefas no Work sozinhos quando algo relevante acontece. Cada regra só
-  // dispara uma vez por evento (checagem por origemKey dentro de setDb, contra
-  // o estado mais atual — nunca duplica).
-  useEffect(()=>{
-    if(!db)return;
-    const propostas=gerarMissoesAutomaticas(db);
-    if(propostas.length===0)return;
-    setDb(prev=>{
-      const faltantes=propostas.filter(p=>!prev.tarefas.some(t=>t.origemKey===p.origemKey));
-      if(faltantes.length===0)return prev;
-      let id=prev.nextId;
-      const comId=faltantes.map(t=>({...t,id:++id}));
-      return{...prev,nextId:id,tarefas:[...prev.tarefas,...comId]};
-    });
-  },[db]);
-
   // Garante que a página ocupe 100% da tela e role corretamente,
   // sem precisar editar o index.html/CSS global do projeto.
   useEffect(()=>{
@@ -4106,7 +4027,7 @@ export default function App(){
       @media(max-width:760px){
         .t11-app{flex-direction:column-reverse;height:100dvh!important}
         .t11-lado{width:100%!important;height:auto!important;overflow-x:auto!important;flex-direction:row!important}
-        .t11-lado>div:first-child{display:none}
+        .t11-lado>div:first-child{display:none!important}
         .t11-lado>div{display:flex;flex:none!important;padding:2px!important;align-items:center}
         .t11-lado>div>div{white-space:nowrap}
         .t11-app [style*="repeat("]{grid-template-columns:repeat(2,minmax(0,1fr))!important}
@@ -4179,16 +4100,17 @@ export default function App(){
   </div>;
   const renderPage=()=>{
     switch(page){
-      case "hoje": return <PageHoje db={db} setDb={setDb} onNavigate={navegarPara}/>;
+      case "hoje": return <><PageHoje db={db} setDb={setDb} onNavigate={navegarPara}/><CalendarioComercial db={db}/></>;
       case "captacao": return <PageCaptacao db={db} setDb={setDb}/>;
       case "dashboard": return <PageDashboard db={db} setDb={setDb} onNavigate={navegarPara}/>;
       case "central_work": return <PageCentralWork db={db} setDb={setDb} onNavigate={navegarPara}/>;
       case "estoque": return <PageEstoque db={db} onAdd={addProduto} onEdit={editProduto} onDelete={delProduto}/>;
-      case "pedidos": return <><CartaoLote db={db} setDb={setDb}/><PagePedidos db={db} onAdd={addPedido} onEdit={editPedido} onDelete={delPedido} onUpdateMeta={updateMeta} statusInicial={statusFiltroPedidos} mesInicial={mesFiltroPedidos}/></>;
+      case "pedidos": return <><PagePedidos db={db} onAdd={addPedido} onEdit={editPedido} onDelete={delPedido} onUpdateMeta={updateMeta} statusInicial={statusFiltroPedidos} mesInicial={mesFiltroPedidos}/><CartaoLote db={db} setDb={setDb}/></>;
       case "crm": return <PageCRM db={db} setDb={setDb} onNavigate={navegarPara}/>;
       case "custo": return <>{abasFinanceiro}<PageCusto db={db} setDb={setDb}/></>;
       case "caixa": return <>{abasFinanceiro}<CartaoCaixaReal db={db} setDb={setDb}/><PageCaixa db={db} setDb={setDb}/></>;
       case "tarefas": return <PageTarefas db={db} setDb={setDb}/>;
+      case "notas": return <PageNotas db={db} setDb={setDb}/>;
       case "fornecedor": return <PageFornecedor db={db} setDb={setDb}/>;
       case "ecossistema": return <PageEcossistema db={db} setDb={setDb}/>;
       case "academia": return <PageAcademia db={db} setDb={setDb}/>;
@@ -4208,9 +4130,6 @@ export default function App(){
         <BuscaResultados resultado={resultadoBusca} onClose={()=>setBusca("")}/>
         <div style={{padding:"20px 22px 40px",flex:1,width:"100%",boxSizing:"border-box"}}>
           {falhaGravacao&&<Alert type="error"><strong>Não consegui salvar neste aparelho.</strong> Baixe um backup antes de fechar.</Alert>}
-          {page!=="backup"&&!(ultimoBackup()&&diasDesde(ultimoBackup())<7)&&db.pedidos.length>0&&
-            <Alert type="warning">Faça um backup: não há um recente neste aparelho.
-              <button onClick={()=>setPage("backup")} style={{marginLeft:"auto",cursor:"pointer",fontWeight:700}}>Fazer agora</button></Alert>}
           {renderPage()}
         </div>
       </div>
