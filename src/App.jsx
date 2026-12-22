@@ -1,5 +1,5 @@
 // T11 SPORTS v6 — Layout completo, sem bug de tela branca, fullscreen
-import { useState, useEffect, useMemo } from "react";
+import { Fragment, useState, useEffect, useMemo } from "react";
 import { hoje, isoLocal, mesAtual, mesPrev, semIni, diasDesde } from "./lib/datas";
 import { r, isEstoque, lucroPedido, aReceber, totaisDoMes, estoque, ajustarEstoque, metaPedidos } from "./lib/calculos";
 import { DB_KEY, carregar, salvar } from "./lib/armazenamento";
@@ -3808,7 +3808,7 @@ const ICONS = {
 
 const ICONES_MENU = {
   hoje:"M12 3v2M12 19v2M3 12h2M19 12h2M12 8a4 4 0 100 8 4 4 0 000-8z",
-  dashboard:"M4 4h7v9H4zM13 4h7v5h-7zM13 11h7v9h-7zM4 15h7v5H4z",
+  dashboard:"M3 3v18h18M7 17v-4M12 17V8M17 17v-7",
   pedidos:"M6 7h13l-1.5 9h-10zM6 7L5 3H3M9 20h.01M17 20h.01",
   crm:"M9 11a4 4 0 100-8 4 4 0 000 8zM2 21v-2a5 5 0 015-5h4a5 5 0 015 5v2M17 4a4 4 0 010 7M22 21v-2a5 5 0 00-3-4.5",
   ecossistema:"M12 3a9 9 0 100 18 9 9 0 000-18zM12 8a4 4 0 100 8 4 4 0 000-8z",
@@ -3824,18 +3824,11 @@ function MenuIco({k}){
 }
 
 // ── LAYOUT (Sidebar + Topbar) ──────────────────────────────────
-const MENU_PRINCIPAL=[
-  {k:"hoje",l:"Hoje",ico:"hoje"},
-  {k:"dashboard",l:"Dashboard",ico:"dashboard"},
-  {k:"pedidos",l:"Pedidos",ico:"pedidos"},
-  {k:"crm",l:"Clientes",ico:"crm"},
-  {k:"captacao",l:"Captação",ico:"ecossistema"},
-  {k:"estoque",l:"Estoque",ico:"estoque"},
-  {k:"custo",l:"Financeiro",ico:"custo"},
-  {k:"notas",l:"Anotações",ico:"notas"},
-];
-const MENU_MAIS=[
-  {k:"central_work",l:"Central",ico:"central_work"},
+const MENU_GRUPOS=[
+  ["Principal",[{k:"hoje",l:"Hoje",ico:"hoje"},{k:"dashboard",l:"Dashboard",ico:"dashboard"},{k:"pedidos",l:"Pedidos",ico:"pedidos"}]],
+  ["Marketing",[{k:"crm",l:"CRM",ico:"crm"},{k:"captacao",l:"Captação",ico:"ecossistema"}]],
+  ["Gestão",[{k:"estoque",l:"Estoque",ico:"estoque"},{k:"custo",l:"Financeiro",ico:"custo"}]],
+  ["Sistema",[{k:"backup",l:"Configurações",ico:"backup"},{k:"notas",l:"Anotações",ico:"notas"}]],
 ];
 
 function MenuItem({item,active,onClick,escuro}){
@@ -3873,12 +3866,10 @@ function Sidebar({page,setPage,onLogout,open,onCloseMobile,escuro,setEscuro}){
         <img src={logoT11} alt="T11 Sports" style={{width:150,maxWidth:"100%",height:"auto",display:"block"}}/>
       </div>
       <div style={{flex:1,padding:"4px 0"}}>
-        <MenuLabel>Principal</MenuLabel>
-        {MENU_PRINCIPAL.map(it=><MenuItem key={it.k} item={it} active={page===it.k||(it.k==="custo"&&page==="caixa")} onClick={()=>ir(it.k)}/>)}
-        <MenuLabel>Mais</MenuLabel>
-        {MENU_MAIS.map(it=><MenuItem key={it.k} item={it} active={page===it.k} onClick={()=>ir(it.k)}/>)}
-        <MenuLabel>Sistema</MenuLabel>
-        <MenuItem item={{k:"backup",l:"Configurações",ico:"backup"}} active={page==="backup"} onClick={()=>ir("backup")}/>
+        {MENU_GRUPOS.map(([nome,itens])=><Fragment key={nome}>
+          <MenuLabel>{nome}</MenuLabel>
+          {itens.map(it=><MenuItem key={it.k} item={it} active={page===it.k||(it.k==="custo"&&page==="caixa")} onClick={()=>ir(it.k)}/>)}
+        </Fragment>)}
         <div onClick={()=>setEscuro(e=>!e)} onMouseEnter={()=>setHDark(true)} onMouseLeave={()=>setHDark(false)}
           style={{display:"flex",alignItems:"center",gap:9,padding:"6px 12px",cursor:"pointer",
             borderRadius:8,margin:"1px 8px",
@@ -3912,7 +3903,7 @@ function Sidebar({page,setPage,onLogout,open,onCloseMobile,escuro,setEscuro}){
 }
 
 const PAGE_TITLES={
-  hoje:"Hoje", notas:"Anotações", captacao:"Captação", dashboard:"Dashboard", central_work:"Central", estoque:"Estoque", pedidos:"Pedidos", crm:"Clientes",
+  hoje:"Hoje", notas:"Anotações", captacao:"Captação", dashboard:"Dashboard", central_work:"Central", estoque:"Estoque", pedidos:"Pedidos", crm:"CRM",
   custo:"Financeiro", caixa:"Financeiro", tarefas:"Work", fornecedor:"Fornecedores", ecossistema:"Ecossistema",
   academia:"Academia", backup:"Configurações",
 };
