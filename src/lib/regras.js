@@ -15,13 +15,19 @@ export function caixaAtual(db) {
   return r(c.valor + receb + soma(mov.filter(m => m.tipo === "Entrada"), m => m.valor) - soma(mov.filter(m => m.tipo === "Saída"), m => m.valor));
 }
 
-export function lote(db, hoje = new Date()) {
-  const mes = mesAtual(hoje), g = db.regras;
-  const itens = vendas(db).filter(p => p.loteId === mes && !isCancelado(p));
-  const pagos = itens.filter(p => (Number(p.valorRecebido) || 0) >= r(valorVenda(p) / 2) && p.status !== "Reservado");
-  const vagas = soma(pagos, p => p.qtd || 1);
-  const comprado = itens.length > 0 && itens.every(p => !["Reservado", "Confirmado"].includes(p.status));
-  return { mes, itens, pagos, vagas, comprado, faltam: Math.max(0, g.loteMin - vagas), excedente: Math.max(0, vagas - g.loteMax) };
+// Pedidos anteriores a esta data não entram na fila (em 21/12 não havia pedido a fazer).
+const LOTE_DESDE = "2026-12-21";
+// Fila do próximo lote: pedidos novos ainda não comprados. O lote fecha com "loteMin" peças.
+export function lote(db) {
+  const tam = db.regras.loteMin;
+  const fila = vendas(db).filter(p => ["Reservado", "Confirmado"].includes(p.status) && String(p.data) >= (db.regras.loteDesde || LOTE_DESDE))
+    .sort((a, b) => String(a.data).localeCompare(String(b.data)) || a.id - b.id);
+  const grupo = [];
+  let vagas = 0;
+  for (const p of fila) { if (vagas < tam) grupo.push(p); vagas += Number(p.qtd) || 1; }
+  const nums = [...new Set(db.pedidos.map(p => p.loteNum).filter(Boolean))].sort((a, b) => a - b);
+  const feitos = nums.map(num => ({ num, itens: db.pedidos.filter(p => p.loteNum === num) }));
+  return { fila, grupo, vagas, feitos, faltam: Math.max(0, tam - vagas) };
 }
 
 export const metaDoMes = (db, mes) => {
@@ -52,8 +58,8 @@ export const contatosDaSemana = (db, hoje = new Date()) =>
   db.clientes.filter(c => c.criadoEm >= semIni(hoje) && c.criadoEm <= semFim(hoje)).length;
 
 export function resumoHoje(db, hoje = new Date()) {
-  const mes = mesAtual(hoje), g = db.regras, iso = isoLocal(hoje), dia = hoje.getDate();
-  const l = lote(db, hoje), cx = caixaAtual(db), lucro = totaisDoMes(db, mes).lucroRecebido;
+  const mes = mesAtual(hoje), g = db.regras;
+  const l = lote(db), cx = caixaAtual(db), lucro = totaisDoMes(db, mes).lucroRecebido;
   const atrasadas = vendas(db).filter(p => vencido(p, hoje));
   const totalVencido = soma(atrasadas, aReceber);
   const acoes = [];
@@ -61,10 +67,7 @@ export function resumoHoje(db, hoje = new Date()) {
   if (cx === null) add(0, "Conte o dinheiro do caixa", "Sem isso o app não sabe o seu saldo real.", "Informar saldo", "financeiro");
   atrasadas.forEach(p => add(1, `Cobrar ${p.cliente}`, `Falta receber ${aReceber(p).toFixed(2).replace(".", ",")} (${p.time || "pedido"}).`, "Abrir mensagem", "pedidos", { pedidoId: p.id, mensagem: "cobranca" }));
   vendas(db).filter(p => p.status === "Chegou").forEach(p => add(2, `Entregar para ${p.cliente}`, "A camisa chegou.", "Abrir mensagem", "pedidos", { pedidoId: p.id, mensagem: "chegou" }));
-  if (!l.comprado && l.vagas > 0 && dia >= g.diaFecha && dia <= g.diaExtensao)
-    add(2, l.faltam ? "Decidir o lote: está abaixo do mínimo" : "Comprar o lote",
-      l.faltam ? (cx !== null && cx > g.caixaMinimo ? `Faltam ${l.faltam}. O caixa permite completar com peça para estoque.` : `Faltam ${l.faltam}. Estenda até o dia ${g.diaExtensao}.`) : `${l.vagas} vagas pagas. Compre até o dia ${g.diaCompra}.`, "Ver lote", "pedidos");
-  if (dia >= 8 && dia <= g.diaFecha && l.faltam > 0) add(3, "Fazer a promoção do lote", `2 por R$ 299,90. Faltam ${l.faltam} vagas.`, "Ver clientes", "clientes");
+  if (!l.faltam) add(2, "Fazer o lote", `${g.loteMin} pedidos prontos.`, "Ver lote", "pedidos");
   vendas(db).filter(p => p.status === "Reservado").forEach(p => add(3, `Confirmar entrada de ${p.cliente}`, "Reserva sem 50% pago.", "Ver pedido", "pedidos", { pedidoId: p.id }));
   vendas(db).filter(p => p.status === "Entregue" && p.entregueEm && !p.posVendaEm && diasDesde(p.entregueEm, hoje) >= 3 && diasDesde(p.entregueEm, hoje) <= 30)
     .forEach(p => add(4, `Pós-venda: ${p.cliente}`, "Pergunte se serviu e peça indicação.", "Abrir mensagem", "pedidos", { pedidoId: p.id, mensagem: "posvenda" }));
@@ -80,7 +83,7 @@ export function resumoHoje(db, hoje = new Date()) {
   if (cx === null) frase = "Falta contar o caixa para saber como estamos.";
   else if (cx < g.caixaMinimo) frase = "Atenção: caixa abaixo do mínimo. Priorize receber antes de gastar.";
   else if (atrasadas.length) frase = "Há dinheiro atrasado para receber.";
-  else if (l.faltam && !l.comprado && dia <= g.diaExtensao) frase = `Caixa em ordem. Faltam ${l.faltam} vagas para fechar o lote.`;
+  else if (l.faltam) frase = `Caixa em ordem. Faltam ${l.faltam} para fechar o lote.`;
   else frase = "Em dia. Foco em vender o próximo lote.";
   return { mes, lote: l, caixa: cx, lucro, totalVencido, qtdVencidos: atrasadas.length, meta, frase, acoes: acoes.slice(0, 5), estoque: estoque(db.produtos) };
 }
