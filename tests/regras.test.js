@@ -30,9 +30,14 @@ test("caixa parte do saldo contado", () => {
   d.pedidos = [{ pagamentos: [{ valor: 999, data: "2027-01-01" }, { valor: 80, data: "2027-01-06" }] }];
   d.caixa = [{ tipo: "Saída", valor: 30, data: "2027-01-07" }];
   expect(caixaAtual(d)).toBe(750);
-  expect(podeRetirar(d, dia).pode).toBe(true);
+  const dia1 = new Date(2027, 1, 1);
+  d.caixaConferido.valor = 1070; // saldo vira 1120
+  expect(podeRetirar(d, dia1).valor).toBe(120);
+  expect(podeRetirar(d, new Date(2027, 1, 2)).pode).toBe(false);
+  d.caixaConferido.valor = 5000;
+  expect(podeRetirar(d, dia1).valor).toBe(200);
   d.caixaConferido.valor = 600;
-  expect(podeRetirar(d, dia).pode).toBe(false);
+  expect(podeRetirar(d, dia1).pode).toBe(false);
 });
 test("lote conta só quem pagou; vencidos e ações do dia", () => {
   const d = migrar(antigo());
