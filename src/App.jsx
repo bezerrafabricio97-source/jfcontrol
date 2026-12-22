@@ -2126,61 +2126,134 @@ function PagePedidos({db,onAdd,onEdit,onDelete,onUpdateMeta,statusInicial,mesIni
 // ── GESTÃO KANBAN ─────────────────────────────────────────────
 // ── CUSTO/LUCRO ───────────────────────────────────────────────
 function PageCusto({db,setDb}){
-  const [filtro,setFiltro]=useState("todos");const [modalD,setModalD]=useState(false);
-  const vazio=()=>({data:hoje(),categoria:"Produto / Estoque",descricao:"",valor:0});
-  const [fd,setFd]=useState(vazio);
-  const hj=hoje();const sw=semIni();const m=mesAtual();const mp=mesPrev();
-  const FILTROS=[{k:"todos",l:"Todos"},{k:"mes",l:"Este mês"},{k:"mes_ant",l:"Mês passado"},{k:"semana",l:"Esta semana"},{k:"hoje",l:"Hoje"}];
-  const noPeriodo=x=>{const d=x.data||"";return filtro==="todos"||(filtro==="hoje"?d===hj:filtro==="semana"?d>=sw:filtro==="mes"?d.startsWith(m):d.startsWith(mp));};
+  const [filtro,setFiltro]=useState("mes");const [modalD,setModalD]=useState(false);
+  const [fd,setFd]=useState({data:hoje(),categoria:"Produto / Estoque",descricao:"",valor:0});
+  const m=mesAtual();const hj=hoje();const sw=semIni();const mp=mesPrev();
+  const FILTROS=[{k:"hoje",l:"Hoje"},{k:"semana",l:"Esta semana"},{k:"mes",l:"Este mês"},{k:"mes_ant",l:"Mês passado"},{k:"todos",l:"Todos"}];
+  const fd2=x=>{const d=x.data||"";if(filtro==="hoje")return d===hj;if(filtro==="semana")return d>=sw;if(filtro==="mes_ant")return d.startsWith(mp);if(filtro==="todos")return true;return d.startsWith(m);};
 
-  // Custo das camisas vendidas (compra para estoque só entra quando a peça é vendida, como nos demais totais)
-  const itens=[];
-  db.pedidos.filter(p=>noPeriodo(p)&&p.status!=="Cancelado"&&!isEstoque(p)).forEach(p=>{
-    const q=p.qtd||1, nome=`${p.time||p.camisa||"Camisa"}${p.ano?` ${p.ano}`:""} ${p.tamanho||""}${q>1?` (${q} un.)`:""} · ${p.cliente}`;
-    if(p.custoProduto>0)itens.push({id:`c${p.id}`,data:p.data,tipo:"Camisas",descricao:nome,valor:r(p.custoProduto*q)});
-    if(p.custoTaxa>0)itens.push({id:`t${p.id}`,data:p.data,tipo:"Taxas",descricao:`Taxa · ${nome}`,valor:r(p.custoTaxa*q)});
-  });
-  db.caixa.filter(c=>c.tipo==="Saída"&&!c.jaNoPedido&&noPeriodo(c))
-    .forEach(c=>itens.push({id:`s${c.id}`,data:c.data,tipo:"Outras despesas",descricao:`${c.descricao||c.categoria} (${c.categoria})`,valor:c.valor||0,saida:c.id}));
-  const total=l=>r(l.reduce((a,x)=>a+x.valor,0));
-  const meses=[...new Set(itens.map(x=>String(x.data||"").slice(0,7)))].sort().reverse();
-  const nomeMes=k=>k?new Date(`${k}-15T12:00:00`).toLocaleDateString("pt-BR",{month:"long",year:"numeric"}):"Sem data";
+  // Pedidos de venda (sem estoque) no período
+  const peds=db.pedidos.filter(p=>fd2(p)&&!isEstoque(p));
+  const recTotal=r(peds.reduce((a,p)=>a+(p.precoVenda||0)*(p.qtd||1),0));
+  const recebido=r(peds.reduce((a,p)=>a+(p.valorRecebido||0),0));
+  const aReceber=r(recTotal-recebido);
+  const cusProd=r(peds.reduce((a,p)=>a+(p.custoProduto||0)*(p.qtd||1),0));
+  const cusTaxa=r(peds.reduce((a,p)=>a+(p.custoTaxa||0)*(p.qtd||1),0));
+
+  // Despesas manuais (Caixa - tipo Saída) no período
+  const saidasPeriodo=db.caixa.filter(c=>c.tipo==="Saída"&&fd2(c));
+  const despesas=saidasPeriodo.filter(c=>!c.jaNoPedido);
+  const totDesp=r(despesas.reduce((a,c)=>a+(c.valor||0),0));
+
+  const cusTotal=r(cusProd+cusTaxa+totDesp);
+  const lucBruto=r(recTotal-cusProd-cusTaxa);
+  const lucLiq=r(recTotal-cusTotal);
+  const marg=recTotal>0?r((lucLiq/recTotal)*100):0;
+  // Atual: baseado só no que já entrou de fato (recebido), não no faturamento projetado
+  const lucLiqAtual=r(recebido-cusTotal);
+  const margAtual=recebido>0?r((lucLiqAtual/recebido)*100):null;
 
   const salvD=()=>{
     if(!fd.descricao.trim())return alert("Informe a descrição.");
     if(!fd.valor||fd.valor<=0)return alert("Informe o valor.");
-    setDb(prev=>{const id=prev.nextId+1;return{...prev,nextId:id,caixa:[...prev.caixa,{...fd,tipo:"Saída",registradoEm:new Date().toISOString(),id}]};});
-    setFd(vazio());setModalD(false);
+    setDb(prev=>{const id=prev.nextId+1;return{...prev,nextId:id,caixa:[...prev.caixa,{...fd,tipo:"Saída",id}]};});
+    setFd({data:hoje(),categoria:"Produto / Estoque",descricao:"",valor:0});
+    setModalD(false);
   };
   const delD=id=>{if(!window.confirm("Excluir?"))return;setDb(prev=>({...prev,caixa:prev.caixa.filter(c=>c.id!==id)}));};
 
   return(
     <div>
-      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:16}}>
-        <div style={{fontSize:22,fontWeight:800,color:"#111"}}>Despesas</div>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:16}}>
+        <div style={{fontSize:22,fontWeight:800,color:"#111"}}>Custo / Lucro</div>
         <Btn onClick={()=>setModalD(true)}>+ Despesa</Btn>
       </div>
       <div style={{marginBottom:16}}><Tabs options={FILTROS} value={filtro} onChange={setFiltro}/></div>
-      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:12,marginBottom:16}}>
-        <KPI label="Total de custos" value={brl(total(itens))} color="#dc2626"/>
-        {["Camisas","Taxas","Outras despesas"].map(t=><KPI key={t} label={t} value={brl(total(itens.filter(x=>x.tipo===t)))}/>)}
+
+      {/* KPIs principais — margem real primeiro, é o que já entrou de fato */}
+      <div style={{display:"grid",gridTemplateColumns:"repeat(5,minmax(0,1fr))",gap:12,marginBottom:16}}>
+        <KPI label="💰 Faturamento" value={brl(recTotal)} color="#111"/>
+        <KPI label="✅ Recebido" value={brl(recebido)} color="#16a34a"/>
+        <KPI label="⏳ A Receber" value={brl(aReceber)} color={aReceber>0?"#ca8a04":"#16a34a"}/>
+        <KPI label="📈 Margem Real" value={margAtual===null?"—":`${margAtual.toFixed(1)}%`}
+          color={margAtual===null?"#9ca3af":margAtual>=30?"#16a34a":margAtual>=15?"#ca8a04":"#dc2626"}/>
+        <KPI label="📊 Margem Projetada" value={`${marg.toFixed(1)}%`} color={marg>=30?"#16a34a":marg>=15?"#ca8a04":"#dc2626"}/>
       </div>
-      {meses.length===0&&<Section title="Custos"><Empty msg="Nenhum custo neste período." icon="🧾"/></Section>}
-      {meses.map(k=>{const l=itens.filter(x=>String(x.data||"").slice(0,7)===k).sort((a,b)=>String(b.data).localeCompare(String(a.data)));
-        return<Section key={k} title={`${nomeMes(k)} · ${brl(total(l))}`}>
-          {l.map(x=><div key={x.id} style={{display:"flex",gap:12,alignItems:"center",padding:"10px 0",borderBottom:"1px solid #f3f4f6",fontSize:13.5}}>
-            <span style={{color:"#9ca3af",width:82,flexShrink:0}}>{fmtData(x.data)}</span>
-            <span style={{flex:1,color:"#111"}}>{x.descricao}</span>
-            <span style={{fontWeight:700,color:"#dc2626",whiteSpace:"nowrap"}}>{brl(x.valor)}</span>
-            {x.saida?<button aria-label="Excluir despesa" onClick={()=>delD(x.saida)} style={{width:28,height:28,borderRadius:7,border:"1px solid #fecaca",background:"#fef2f2",color:"#b91c1c",cursor:"pointer"}}>×</button>:<span style={{width:28}}/>}
-          </div>)}
-        </Section>;})}
+
+      {/* Resumo financeiro */}
+      <Section title="📋 Resumo do Período">
+        {[
+          {icon:"💰",label:"Receita Total (vendas)",value:brl(recTotal),color:"#111",bold:false},
+          {icon:"📦",label:"Custo dos Produtos",value:`- ${brl(cusProd)}`,color:"#dc2626",bold:false},
+          {icon:"📋",label:"Taxas / Importação",value:`- ${brl(cusTaxa)}`,color:"#dc2626",bold:false},
+          {icon:"🏆",label:"Lucro Bruto",value:brl(lucBruto),color:lucBruto>=0?"#16a34a":"#dc2626",bold:true},
+          {icon:"🧾",label:"Despesas (frete, outros)",value:`- ${brl(totDesp)}`,color:"#dc2626",bold:false},
+        ].map(({icon,label,value,color,bold})=>(
+          <div key={label} style={{display:"flex",justifyContent:"space-between",alignItems:"center",
+            padding:"12px 0",borderBottom:"1px solid #f5f5f5"}}>
+            <span style={{fontSize:14,color:"#374151",fontWeight:bold?700:400}}>{icon} {label}</span>
+            <span style={{fontSize:bold?17:15,fontWeight:bold?800:600,color}}>{value}</span>
+          </div>
+        ))}
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",
+          padding:"14px 0",borderTop:"2px solid #e5e7eb",marginTop:4}}>
+          <span style={{fontSize:15,fontWeight:800,color:"#111"}}>📈 Lucro Líquido Real</span>
+          <span style={{fontSize:20,fontWeight:900,color:lucLiqAtual>=0?"#16a34a":"#dc2626"}}>{brl(lucLiqAtual)}</span>
+        </div>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"10px 0"}}>
+          <span style={{fontSize:13,fontWeight:700,color:"#6b7280"}}>🎯 Lucro Líquido Projetado</span>
+          <span style={{fontSize:16,fontWeight:800,color:lucLiq>=0?"#16a34a":"#dc2626"}}>{brl(lucLiq)}</span>
+        </div>
+      </Section>
+
+      {/* Pedidos no período */}
+      <Section title={`🛒 Pedidos (${peds.length})`}>
+        {peds.length===0?<Empty msg="Nenhum pedido de venda neste período." icon="🛒"/>:(
+          <div style={{overflowX:"auto"}}><table style={{width:"100%",borderCollapse:"collapse"}}>
+            <thead><tr>{["Data","Cliente","Camisa","Vendido","Recebido","Custo","Lucro","Margem","Status"].map(h=><th key={h} style={TH}>{h}</th>)}</tr></thead>
+            <tbody>{[...peds].reverse().map(p=>{
+              const v=r((p.precoVenda||0)*(p.qtd||1));
+              const c=r(((p.custoProduto||0)+(p.custoTaxa||0))*(p.qtd||1));
+              const l=r(v-c);const mg2=v>0?r((l/v)*100):0;
+              return<HRow key={p.id}>
+                <td style={{...TD,color:"#9ca3af"}}>{fmtData(p.data)}</td>
+                <td style={{...TD,fontWeight:700}}>{p.cliente}</td>
+                <td style={TD}>{p.time||p.camisa}{p.ano?` ${p.ano}`:""} {p.tamanho}</td>
+                <td style={{...TD,fontWeight:700}}>{brl(v)}</td>
+                <td style={{...TD,color:"#16a34a",fontWeight:700}}>{brl(p.valorRecebido||0)}</td>
+                <td style={{...TD,color:"#dc2626"}}>{brl(c)}</td>
+                <td style={{...TD,fontWeight:700,color:l>=0?"#16a34a":"#dc2626"}}>{brl(l)}</td>
+                <td style={TD}><MargBadge marg={mg2}/></td>
+                <td style={TD}><Badge status={p.status}/></td>
+              </HRow>;
+            })}</tbody>
+          </table></div>
+        )}
+      </Section>
+
+      {/* Despesas manuais */}
+      <Section title="🧾 Despesas Manuais">
+        {despesas.length===0?<Empty msg="Nenhuma despesa neste período." icon="🧾"/>:(
+          <div style={{overflowX:"auto"}}><table style={{width:"100%",borderCollapse:"collapse"}}>
+            <thead><tr>{["Data","Categoria","Descrição","Valor",""].map(h=><th key={h} style={TH}>{h}</th>)}</tr></thead>
+            <tbody>{[...despesas].reverse().map(c=>(
+              <HRow key={c.id}>
+                <td style={{...TD,color:"#9ca3af"}}>{fmtData(c.data)}</td>
+                <td style={TD}><span style={{background:"#f3f4f6",color:"#374151",padding:"2px 10px",borderRadius:20,fontSize:11,fontWeight:700}}>{c.categoria}</span></td>
+                <td style={{...TD,fontWeight:600,color:"#111"}}>{c.descricao}</td>
+                <td style={{...TD,fontWeight:700,color:"#dc2626"}}>- {brl(c.valor)}</td>
+                <td style={TD}><button onClick={()=>delD(c.id)} style={{width:32,height:32,borderRadius:7,border:"1px solid #fecaca",background:"#fef2f2",cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",color:"#dc2626"}}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg></button></td>
+              </HRow>
+            ))}</tbody>
+          </table></div>
+        )}
+      </Section>
 
       {modalD&&<Modal title="Nova Despesa" onClose={()=>setModalD(false)}>
         <div style={{display:"flex",flexWrap:"wrap",gap:12}}>
           <Field label="Data" half><Inp type="date" value={fd.data} onChange={e=>setFd(p=>({...p,data:e.target.value}))}/></Field>
           <Field label="Categoria" half><Sel value={fd.categoria} onChange={e=>setFd(p=>({...p,categoria:e.target.value}))}>{CATS_DESP.map(c=><option key={c}>{c}</option>)}</Sel></Field>
-          <Field label="Descrição"><Inp value={fd.descricao} onChange={e=>setFd(p=>({...p,descricao:e.target.value}))} placeholder="ex: Frete 10 camisas" autoFocus/></Field>
+          <Field label="Descrição"><Inp value={fd.descricao} onChange={e=>setFd(p=>({...p,descricao:e.target.value}))} placeholder="ex: Frete 10 camisas Bahia..." autoFocus/></Field>
           <Field label="Valor (R$)"><Inp type="number" min="0" step="0.01" value={fd.valor} onChange={e=>setFd(p=>({...p,valor:parseFloat(e.target.value)||0}))}/></Field>
         </div>
         <MBtns onClose={()=>setModalD(false)} onSave={salvD}/>
@@ -4017,7 +4090,7 @@ export default function App(){
   };
 
   const abasFinanceiro=<div style={{display:"flex",gap:8,marginBottom:14}}>
-    {[["custo","Despesas"],["caixa","Caixa"]].map(([k,l])=><Btn key={k} v={page===k?"primary":"sec"} onClick={()=>setPage(k)}>{l}</Btn>)}
+    {[["custo","Custo e lucro"],["caixa","Caixa"]].map(([k,l])=><Btn key={k} v={page===k?"primary":"sec"} onClick={()=>setPage(k)}>{l}</Btn>)}
   </div>;
   const renderPage=()=>{
     switch(page){
