@@ -1,10 +1,10 @@
 // Telas acrescentadas ao app: Hoje, Captação, Lote, Contagem do caixa e Regras.
 import { useState } from "react";
-import { resumoHoje, lote, caixaAtual, podeRetirar, sobra, funil, contatosDaSemana } from "./lib/regras";
+import { valorRetirada, resumoHoje, lote, caixaAtual, podeRetirar, sobra, funil, contatosDaSemana } from "./lib/regras";
 import { mudarStatus, ETAPAS, ORIGENS, origemCurta } from "./lib/modelo";
 import { mensagem, linkWhats } from "./lib/mensagens";
-import { hoje } from "./lib/datas";
-import { r } from "./lib/calculos";
+import { hoje, isoLocal } from "./lib/datas";
+import { r, isCancelado, isEstoque, aReceber } from "./lib/calculos";
 
 const brl = v => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const num = v => Number(String(v).replace(",", ".")) || 0;
@@ -26,11 +26,19 @@ function Numero({ rotulo, valor, nota, cor }) {
 export function PageHoje({ db, setDb, onNavigate }) {
   const h = resumoHoje(db), g = db.regras;
   const [rev, setRev] = useState(null);
+  const [adiando, setAdiando] = useState(null);
+  const daqui = dias => { const d = new Date(); d.setDate(d.getDate() + dias); return isoLocal(d); };
+  const [data, setData] = useState(daqui(30));
+  const abrirAdiar = id => { setAdiando(id); setData(daqui(30)); };
+  const marcarData = (id, quando) => { setDb(d => ({ ...d, pedidos: d.pedidos.map(p => p.id === id ? { ...p, combinadoAte: quando } : p) })); setAdiando(null); };
+  const agendadas = db.pedidos.filter(p => !isCancelado(p) && !isEstoque(p) && aReceber(p) > 0 && p.combinadoAte > isoLocal(new Date()))
+    .sort((a, b) => a.combinadoAte.localeCompare(b.combinadoAte));
   const agir = a => {
     if (a.ir === "revisao") return setRev({ vendeu: "", travou: "", proximo: "" });
     if (a.mensagem) {
       const p = db.pedidos.find(x => x.id === a.pedidoId), c = db.clientes.find(x => x.id === p.clienteId);
       abrir(c?.telefone || p.telefone, mensagem(a.mensagem, p));
+      if (a.mensagem === "cobranca") abrirAdiar(p.id);
       if (a.mensagem === "posvenda") setDb(d => ({ ...d, pedidos: d.pedidos.map(x => x.id === p.id ? { ...x, posVendaEm: hoje() } : x) }));
       return;
     }
@@ -41,12 +49,24 @@ export function PageHoje({ db, setDb, onNavigate }) {
     <div style={grade}>
       <Numero rotulo="Próximo lote" valor={`${Math.min(h.lote.vagas, g.loteMin)} de ${g.loteMin}`} nota={h.lote.faltam ? `faltam ${h.lote.faltam}` : "pronto para fazer"} />
       <Numero rotulo="Caixa" valor={h.caixa === null ? "—" : brl(h.caixa)} nota={`mínimo ${brl(g.caixaMinimo)}`} cor={h.caixa !== null && h.caixa < g.caixaMinimo ? "#dc2626" : VINHO} />
-      <Numero rotulo="Lucro do mês" valor={brl(h.lucro)} nota={`retirada ${brl(g.retirada)}`} />
+      <Numero rotulo="Lucro do mês" valor={brl(h.lucro)} />
       <Numero rotulo="A receber vencido" valor={brl(h.totalVencido)} nota={`${h.qtdVencidos} pedido(s)`} cor={h.totalVencido > 0 ? "#dc2626" : "#16a34a"} />
     </div>
+    <MetaCaixa db={db} />
     <div style={cartao}><div style={titulo}>O que fazer hoje</div>
       {h.acoes.length === 0 && <p style={{ color: "#6b7280" }}>Nada pendente.</p>}
-      {h.acoes.map((a, i) => <div key={i} style={linha}><div><b>{a.titulo}</b><div style={{ fontSize: 12.5, color: "#6b7280" }}>{a.detalhe}</div></div><button style={btn} onClick={() => agir(a)}>{a.botao}</button></div>)}
+      {h.acoes.map((a, i) => <div key={i} style={{ ...linha, flexWrap: "wrap", gap: 8 }}><div style={{ flex: 1, minWidth: 180 }}><b>{a.titulo}</b><div style={{ fontSize: 12.5, color: "#6b7280" }}>{a.detalhe}</div></div>
+        {a.mensagem === "cobranca" && <button style={{ ...btn, background: "#fff", color: VINHO, border: `1px solid ${VINHO}` }} onClick={() => abrirAdiar(a.pedidoId)}>Cobrar em outra data</button>}
+        <button style={btn} onClick={() => agir(a)}>{a.botao}</button>
+        {a.mensagem === "cobranca" && adiando === a.pedidoId && <div style={{ width: "100%", display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+          <span style={{ fontSize: 13 }}>Lembrar de novo em</span>
+          <input type="date" style={entrada} aria-label="Nova data de cobrança" min={daqui(1)} value={data} onChange={e => setData(e.target.value)} />
+          <button style={btn} onClick={() => data > isoLocal(new Date()) && marcarData(a.pedidoId, data)}>Guardar data</button></div>}
+      </div>)}
+      {agendadas.length > 0 && <details style={{ marginTop: 12 }}><summary style={{ cursor: "pointer", fontWeight: 700 }}>Cobranças agendadas ({agendadas.length})</summary>
+        {agendadas.map(p => <div key={p.id} style={linha}><div style={{ flex: 1 }}><b>{p.cliente}</b> · {brl(aReceber(p))}<div style={{ fontSize: 12.5, color: "#6b7280" }}>volta em {p.combinadoAte.split("-").reverse().join("/")}</div></div>
+          <button style={{ ...btn, background: "#fff", color: VINHO, border: `1px solid ${VINHO}` }} onClick={() => marcarData(p.id, isoLocal(new Date()))}>Cobrar hoje</button></div>)}
+      </details>}
     </div>
     {rev && <div style={cartao}><div style={titulo}>Revisão da semana</div>
       {[["vendeu", "O que vendeu?"], ["travou", "O que travou?"], ["proximo", "Próximo passo"]].map(([k, l]) =>
@@ -137,18 +157,25 @@ export function PageNotas({ db, setDb }) {
   </div>;
 }
 
+export function MetaCaixa({ db }) {
+  const g = db.regras, cx = caixaAtual(db), alvo = g.retiradaAcima + g.retirada, valor = valorRetirada(db);
+  return <div style={cartao}><div style={titulo}><span>Meta do caixa: passar de {brl(g.retiradaAcima)}</span><span>{cx === null ? "conte o caixa" : brl(cx)}</span></div>
+    <div style={{ height: 10, background: "#eee", borderRadius: 6 }}><div style={{ height: 10, borderRadius: 6, background: VINHO, width: `${Math.max(0, Math.min(100, (cx || 0) / g.retiradaAcima * 100))}%` }} /></div>
+    <div style={{ fontSize: 12.5, color: "#6b7280", marginTop: 8 }}>{cx === null ? "Informe o saldo no Financeiro." : valor > 0 ? `No dia 1 dá para retirar ${brl(valor)}.` : `Faltam ${brl(r(g.retiradaAcima - cx))} para começar a retirar; ${brl(r(alvo - cx))} para a retirada cheia de ${brl(g.retirada)}.`}</div></div>;
+}
+
 export function CartaoCaixaReal({ db, setDb }) {
   const [saldo, setSaldo] = useState("");
   const cx = caixaAtual(db), ret = podeRetirar(db);
   return <div style={cartao}><div style={titulo}><span>Caixa real: {cx === null ? "ainda não contado" : brl(cx)}</span>
-    <button style={{ ...btn, opacity: ret.pode ? 1 : 0.4 }} disabled={!ret.pode} title={ret.motivo} onClick={() => setDb(d => ({ ...d, nextId: d.nextId + 1, caixa: [...d.caixa, { id: d.nextId + 1, data: hoje(), registradoEm: new Date().toISOString(), tipo: "Saída", categoria: "Outros", descricao: "Retirada do mês", retirada: true, valor: d.regras.retirada, jaNoPedido: true }] }))}>Registrar retirada</button></div>
+    <button style={{ ...btn, opacity: ret.pode ? 1 : 0.4 }} disabled={!ret.pode} title={ret.motivo} onClick={() => setDb(d => ({ ...d, nextId: d.nextId + 1, caixa: [...d.caixa, { id: d.nextId + 1, data: hoje(), registradoEm: new Date().toISOString(), tipo: "Saída", categoria: "Outros", descricao: "Retirada do mês", retirada: true, valor: ret.valor, jaNoPedido: true }] }))}>{ret.pode ? `Registrar retirada de ${brl(ret.valor)}` : "Registrar retirada"}</button></div>
     <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}><input style={entrada} inputMode="decimal" aria-label="Saldo contado" placeholder="Dinheiro contado hoje" value={saldo} onChange={e => setSaldo(e.target.value)} />
       <button style={btn} onClick={() => { if (saldo.trim()) { setDb(d => ({ ...d, caixaConferido: { valor: num(saldo), data: hoje(), registradoEm: new Date().toISOString() } })); setSaldo(""); } }}>Salvar saldo</button></div>
     {cx !== null && <div style={{ marginTop: 10, fontSize: 13 }}>{sobra(db).map(s => <div key={s.nome}>{s.ok ? "✓" : "○"} {s.nome}</div>)}</div>}
     {!ret.pode && <div style={{ fontSize: 12, color: "#6b7280", marginTop: 8 }}>{ret.motivo}</div>}</div>;
 }
 
-const CAMPOS = { retirada: "Retirada mensal", caixaMinimo: "Caixa mínimo", caixaAlvo: "Caixa alvo", estoqueMaximo: "Estoque máximo", loteMin: "Pedidos por lote", preco: "Preço padrão", custoReferencia: "Custo de referência", contatosSemana: "Contatos por semana" };
+const CAMPOS = { retirada: "Retirada máxima (dia 1)", retiradaAcima: "Retirar o que passar de", caixaMinimo: "Caixa mínimo", estoqueMaximo: "Estoque máximo", loteMin: "Pedidos por lote", preco: "Preço padrão", custoReferencia: "Custo de referência", contatosSemana: "Contatos por semana" };
 export function CartaoRegras({ db, setDb }) {
   const [f, setF] = useState(db.regras);
   return <div style={{ ...cartao, maxWidth: 640 }}><div style={titulo}>Regras do negócio</div>

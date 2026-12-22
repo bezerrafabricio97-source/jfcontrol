@@ -5,7 +5,7 @@ import { r, isEstoque, lucroPedido, aReceber, totaisDoMes, estoque, ajustarEstoq
 import { DB_KEY, carregar, salvar } from "./lib/armazenamento";
 import logoT11 from "./assets/logo-t11.png";
 import { migrar, aoSalvar } from "./lib/modelo";
-import { PageHoje, PageCaptacao, PageNotas, CartaoLote, CartaoCaixaReal, CartaoRegras } from "./Novo";
+import { PageHoje, PageCaptacao, PageNotas, CartaoLote, CartaoCaixaReal, CartaoRegras, MetaCaixa } from "./Novo";
 import { PaginaBackup, TelaErroDados, TelaAcesso, temSenha, ultimoBackup } from "./Protecao";
 
 const TAMANHOS = ["P","M","G","GG","XGG"];
@@ -894,7 +894,7 @@ function FormPedido({inicial,produtos,onSave,onClose}){
 
       {!f.paraEstoque&&<>{sep("Cliente")}
         <Field label="Nome do Cliente" half><Inp value={f.cliente} onChange={e=>s("cliente",e.target.value)} placeholder="Nome completo" autoFocus/></Field>
-        <Field label="Telefone" half><Inp value={f.telefone||""} onChange={e=>s("telefone",e.target.value)} placeholder="(xx) xxxxx-xxxx"/></Field>
+        <Field label="WhatsApp" half><Inp value={f.telefone||""} onChange={e=>s("telefone",e.target.value)} placeholder="(xx) xxxxx-xxxx"/></Field>
         <Field label="Local de Captação"><Inp value={f.captacao||""} onChange={e=>s("captacao",e.target.value)} placeholder="ex: Instagram, WhatsApp, Loja física, Indicação..."/></Field>
       </>}
 
@@ -950,6 +950,7 @@ function FormPedido({inicial,produtos,onSave,onClose}){
       if(f.vendaEstoque&&!f.produtoEstoqueId)return alert("Escolha a camisa do estoque.");
       if(f.vendaEstoque&&produtoSel&&(f.qtd||1)>produtoSel.qtd+(inicial?.vendaEstoque&&inicial.produtoEstoqueId===produtoSel.id&&inicial.status!=="Cancelado"?(inicial.qtd||1):0))return alert("Quantidade maior que o disponível em estoque.");
       if(!f.time.trim())return alert("Informe a camisa.");
+      if(!inicial&&!f.paraEstoque&&String(f.telefone||"").replace(/\D/g,"").length<10)return alert("Informe o WhatsApp do cliente com DDD.");
       onSave({...f,cliente:f.paraEstoque?"[Estoque]":f.cliente});
     }}/>
   </>);
@@ -1625,6 +1626,8 @@ function PageDashboard({db,setDb,onNavigate}){
       </div>
 
       {/* Metas */}
+      <MetaCaixa db={db}/>
+
       <Section title="🎯 Metas">
         {metasAtivas.length===0?(
           <div style={{textAlign:"center",padding:"20px",color:"#9ca3af",fontSize:13}}>
@@ -3133,13 +3136,14 @@ function ModalCliente({inicial,onClose,onSave}){
   const salvar=()=>{
     if(!f.nome.trim())return alert("Informe o nome.");
     if(!f.origem)return alert("Origem é obrigatória — é o que vamos medir.");
+    if(!inicial&&String(f.telefone||"").replace(/\D/g,"").length<10)return alert("Informe o WhatsApp com DDD.");
     onSave(f);
   };
   return(
     <Modal title={inicial?"Editar Cliente":"Novo Cliente"} onClose={onClose} wide>
       <div style={{display:"flex",flexWrap:"wrap",gap:12}}>
         <Field label="Nome" half><Inp value={f.nome} onChange={e=>s("nome",e.target.value)} autoFocus/></Field>
-        <Field label="Telefone" half><Inp value={f.telefone} onChange={e=>s("telefone",e.target.value)} placeholder="(xx) xxxxx-xxxx"/></Field>
+        <Field label="WhatsApp" half><Inp value={f.telefone} onChange={e=>s("telefone",e.target.value)} placeholder="(xx) xxxxx-xxxx"/></Field>
         <Field label="Cidade" third><Inp value={f.cidade} onChange={e=>s("cidade",e.target.value)}/></Field>
         <Field label="Instagram (opcional)" third><Inp value={f.instagram} onChange={e=>s("instagram",e.target.value)} placeholder="@usuario"/></Field>
         <Field label="Origem" third><Sel value={f.origem} onChange={e=>s("origem",e.target.value)}>
@@ -4054,7 +4058,8 @@ export default function App(){
       const id=prev.nextId+1;
       const produtos=ajustarEstoque(prev.produtos,null,f);
       const dono=prev.clientes.find(c=>clienteCorrespondePedido(c,f));
-      return{...prev,nextId:id,pedidos:[...prev.pedidos,{...aoSalvar(null,f),id,clienteId:dono?.id}],produtos};
+      const clientes=dono&&!dono.telefone&&f.telefone?prev.clientes.map(c=>c.id===dono.id?{...c,telefone:f.telefone}:c):prev.clientes;
+      return{...prev,clientes,nextId:id,pedidos:[...prev.pedidos,{...aoSalvar(null,f),id,clienteId:dono?.id}],produtos};
     });
     // CRM: pedido novo pra um cliente que ainda não existe lá → oferece cadastrar
     // com o que já foi digitado agora, sem pedir pra digitar tudo de novo.
