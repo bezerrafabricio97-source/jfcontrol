@@ -35,13 +35,17 @@ export const metaDoMes = (db, mes) => {
   return mes.startsWith("2027-") ? db.regras.plano2027[Number(mes.slice(5, 7)) - 1] : db.regras.loteMin;
 };
 
-export const retiradaFeita = (db, mes) => db.caixa.some(c => c.categoria === "Retirada" && c.data?.startsWith(mes));
+export const retiradaFeita = (db, mes) => db.caixa.some(c => (c.retirada || c.categoria === "Retirada") && c.data?.startsWith(mes));
+// Retira o que passar de "retiradaAcima", até o teto "retirada".
+export const valorRetirada = db => Math.max(0, r(Math.min(db.regras.retirada, (caixaAtual(db) ?? 0) - db.regras.retiradaAcima)));
 export function podeRetirar(db, hoje = new Date()) {
   const g = db.regras, cx = caixaAtual(db);
   if (retiradaFeita(db, mesAtual(hoje))) return { pode: false, motivo: "A retirada deste mês já foi feita." };
   if (cx === null) return { pode: false, motivo: "Conte o caixa antes." };
-  if (r(cx - g.retirada) < g.caixaMinimo) return { pode: false, motivo: "O caixa ficaria abaixo do mínimo." };
-  return { pode: true, motivo: "" };
+  if (hoje.getDate() !== 1) return { pode: false, motivo: "A retirada é no dia 1." };
+  const valor = valorRetirada(db);
+  if (!valor) return { pode: false, motivo: `Só há retirada com mais de R$ ${g.retiradaAcima} no caixa.` };
+  return { pode: true, motivo: "", valor };
 }
 
 export const vencido = (p, hoje = new Date()) => {
@@ -67,6 +71,8 @@ export function resumoHoje(db, hoje = new Date()) {
   if (cx === null) add(0, "Conte o dinheiro do caixa", "Sem isso o app não sabe o seu saldo real.", "Informar saldo", "financeiro");
   atrasadas.forEach(p => add(1, `Cobrar ${p.cliente}`, `Falta receber ${aReceber(p).toFixed(2).replace(".", ",")} (${p.time || "pedido"}).`, "Abrir mensagem", "pedidos", { pedidoId: p.id, mensagem: "cobranca" }));
   vendas(db).filter(p => p.status === "Chegou").forEach(p => add(2, `Entregar para ${p.cliente}`, "A camisa chegou.", "Abrir mensagem", "pedidos", { pedidoId: p.id, mensagem: "chegou" }));
+  const ret = podeRetirar(db, hoje);
+  if (ret.pode) add(1, `Retirar R$ ${ret.valor}`, "Hoje é dia 1.", "Ir ao caixa", "financeiro");
   if (!l.faltam) add(2, "Fazer o lote", `${g.loteMin} pedidos prontos.`, "Ver lote", "pedidos");
   vendas(db).filter(p => p.status === "Reservado").forEach(p => add(3, `Confirmar entrada de ${p.cliente}`, "Reserva sem 50% pago.", "Ver pedido", "pedidos", { pedidoId: p.id }));
   vendas(db).filter(p => p.status === "Entregue" && p.entregueEm && !p.posVendaEm && diasDesde(p.entregueEm, hoje) >= 3 && diasDesde(p.entregueEm, hoje) <= 30)
@@ -92,14 +98,13 @@ export function resumoHoje(db, hoje = new Date()) {
 export function sobra(db, hoje = new Date()) {
   const g = db.regras, cx = caixaAtual(db);
   if (cx === null) return [];
-  let resto = r(cx - g.caixaMinimo);
-  const itens = [{ nome: `Caixa mínimo (${g.caixaMinimo})`, ok: resto >= 0 }];
-  const ret = retiradaFeita(db, mesAtual(hoje));
-  itens.push({ nome: "Retirada do mês", ok: ret || resto >= g.retirada });
-  if (!ret) resto = r(resto - g.retirada);
   const faltaPecas = Math.max(0, g.estoqueMaximo - estoque(db.produtos).pecas);
-  itens.push({ nome: `Estoque até ${g.estoqueMaximo} peças`, ok: faltaPecas === 0 || resto >= faltaPecas * g.custoReferencia });
-  itens.push({ nome: `Caixa até ${g.caixaAlvo}`, ok: cx >= g.caixaAlvo });
+  const itens = [
+    { nome: `Caixa mínimo (${g.caixaMinimo})`, ok: cx >= g.caixaMinimo },
+    { nome: `Estoque até ${g.estoqueMaximo} peças`, ok: faltaPecas === 0 },
+    { nome: `Caixa acima de ${g.retiradaAcima} (meta)`, ok: cx > g.retiradaAcima },
+    { nome: retiradaFeita(db, mesAtual(hoje)) ? "Retirada do mês feita" : `Retirada no dia 1: R$ ${valorRetirada(db)}`, ok: retiradaFeita(db, mesAtual(hoje)) },
+  ];
   return itens;
 }
 export const amanha = d => { const x = deIso(d); x.setDate(x.getDate() + 1); return isoLocal(x); };

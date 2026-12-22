@@ -7,7 +7,7 @@ export const ORIGENS = ["Grupo", "Futebol", "Indicação", "Outro"];
 export const ETAPAS = ["Interessado", "Conversando no privado", "Comprou", "Recomprou"];
 export const TAMANHOS = ["P", "M", "G", "GG", "XGG"];
 export const REGRAS = {
-  retirada: 200, caixaMinimo: 460, caixaAlvo: 828, estoqueMaximo: 4, loteMin: 5, loteMax: 9,
+  retirada: 200, retiradaAcima: 1000, caixaMinimo: 460, caixaAlvo: 828, estoqueMaximo: 4, loteMin: 5, loteMax: 9,
   diaFecha: 10, diaCompra: 12, diaExtensao: 15, preco: 159.97, precoSobMedida: 180,
   precoRevenda: 120, revendaMinimo: 3, custoReferencia: 92, despesaReferencia: 60,
   contatosSemana: 5, plano2027: [5, 5, 6, 6, 8, 8, 10, 10, 10, 12, 12, 12],
