@@ -55,6 +55,10 @@ export const vencido = (p, hoje = new Date()) => {
   return p.status === "Entregue";
 };
 
+// Reserva sem os 50%: com data combinada, só volta a lembrar no próprio dia.
+export const entradaPendente = (p, hoje = new Date()) =>
+  p.status === "Reservado" && !(p.entradaAte > isoLocal(hoje));
+
 export function funil(db, c) {
   const n = db.pedidos.filter(p => p.clienteId === c.id && !isCancelado(p)).length;
   return n > 1 ? "Recomprou" : n === 1 ? "Comprou" : c.etapa === "Conversando no privado" ? c.etapa : "Interessado";
@@ -75,7 +79,7 @@ export function resumoHoje(db, hoje = new Date()) {
   const ret = podeRetirar(db, hoje);
   if (ret.pode) add(1, `Retirar R$ ${ret.valor}`, "Hoje é dia 1.", "Ir ao caixa", "financeiro");
   if (!l.faltam) add(2, "Fazer o lote", `${g.loteMin} pedidos prontos.`, "Ver lote", "pedidos");
-  vendas(db).filter(p => p.status === "Reservado").forEach(p => add(3, `Confirmar entrada de ${p.cliente}`, "Reserva sem 50% pago.", "Ver pedido", "pedidos", { pedidoId: p.id }));
+  vendas(db).filter(p => entradaPendente(p, hoje)).forEach(p => add(3, `Confirmar entrada de ${p.cliente}`, `Reserva sem 50% pago (${p.time || "pedido"}).`, "Abrir mensagem", "pedidos", { pedidoId: p.id, mensagem: "confirma" }));
   vendas(db).filter(p => p.status === "Entregue" && p.entregueEm && !p.posVendaEm && diasDesde(p.entregueEm, hoje) >= 3 && diasDesde(p.entregueEm, hoje) <= 30)
     .forEach(p => add(4, `Pós-venda: ${p.cliente}`, "Pergunte se serviu e peça indicação.", "Abrir mensagem", "pedidos", { pedidoId: p.id, mensagem: "posvenda" }));
   vendas(db).filter(p => ["Comprado", "Em transporte"].includes(p.status) && diasDesde(p.data, hoje) > 60)
