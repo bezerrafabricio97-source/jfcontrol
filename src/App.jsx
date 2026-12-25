@@ -11,7 +11,7 @@ import { PaginaBackup, TelaErroDados, TelaAcesso, temSenha, ultimoBackup } from 
 const TAMANHOS = ["P","M","G","GG","XGG"];
 const TIMES = ["Bahia","Vitória","Flamengo","Corinthians","São Paulo","Palmeiras","Vasco","Outro"];
 const UNIFORMES = ["Uniforme 1","Uniforme 2","Goleiro","Treino"];
-const ST_PEDIDO = ["Reservado","Confirmado","Comprado","Em transporte","Chegou","Entregue","Cancelado"];
+const ST_PEDIDO = ["A Fazer","Em transporte","Entregue"];
 const ST_PEDIDO_FORM = ST_PEDIDO;
 const ST_FORN = ["Lista de Espera","Pedido Feito","Chegou - Estoque","Chegou - Vendido"];
 const CATS_DESP = ["Produto / Estoque","Taxa / Importação","Ferramenta / Software","Frete","Outros"];
@@ -182,7 +182,7 @@ const brl=(n)=>(n||0).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
 // Verifica se pedido é para estoque (não conta nas métricas de vendas)
 function isAtrasado(p){
   if(isEstoque(p))return false;
-  if(!["Reservado","Confirmado"].includes(p.status))return false;
+  if(p.status!=="A Fazer")return false;
   if(!p.data)return false;
   return diasDesde(p.data)>7;
 }
@@ -822,11 +822,11 @@ function Alert({type,children}){
 function FormPedido({inicial,produtos,onSave,onClose}){
   const vz={data:hoje(),cliente:"",telefone:"",captacao:"",time:"",ano:new Date().getFullYear(),
     uniforme:"Uniforme 1",tamanho:"M",qtd:1,paraEstoque:false,vendaEstoque:false,produtoEstoqueId:null,
-    precoVenda:0,valorRecebido:0,custoProduto:46,custoTaxa:34,status:"Reservado",obs:""};
+    precoVenda:0,valorRecebido:0,custoProduto:0,custoTaxa:0,status:"A Fazer",obs:""};
   const [f,setF]=useState(inicial?{...vz,...inicial}:vz);
   const s=(k,v)=>setF(p=>({...p,[k]:v}));const n=(k,v)=>s(k,parseFloat(v)||0);
   const fill=t=>{const pd=produtos.find(x=>x.time===t);
-    if(pd)setF(x=>({...x,time:t,custoProduto:pd.custoProduto,custoTaxa:pd.custoTaxa,precoVenda:pd.precoVenda,tamanho:pd.tamanho}));
+    if(pd)setF(x=>({...x,time:t,precoVenda:pd.precoVenda||x.precoVenda,tamanho:pd.tamanho}));
     else s("time",t);};
   const estoqueDisponivel=produtos.filter(p=>p.qtd>0||p.id===inicial?.produtoEstoqueId);
   const produtoSel=f.produtoEstoqueId?produtos.find(p=>p.id===f.produtoEstoqueId):null;
@@ -1472,7 +1472,7 @@ function PageDashboard({db,setDb,onNavigate}){
   // Atual: só considera o que já entrou de fato no caixa (não o faturamento total projetado)
   const lucAtual=totaisDoMes(db,mesSel).lucroRecebido;
   const margAtual=receb>0?r((lucAtual/receb)*100):null;
-  const produzir=db.pedidos.filter(p=>["Reservado","Confirmado"].includes(p.status)&&!isEstoque(p)).length;
+  const produzir=db.pedidos.filter(p=>p.status==="A Fazer"&&!isEstoque(p)).length;
   const entregue=db.pedidos.filter(p=>p.status==="Entregue"&&p.data?.startsWith(mesSel)).length;
   const tarefasHj=db.tarefas.filter(t=>t.status!=="Concluído"&&t.status!=="Cancelado"&&t.prazo===hoje()).length;
   const vendas={};db.pedidos.forEach(p=>{const k=`${p.time||p.camisa} ${p.tamanho}`;vendas[k]=(vendas[k]||0)+(p.qtd||1);});
@@ -1936,10 +1936,9 @@ function PagePedidos({db,onAdd,onEdit,onDelete,onUpdateMeta,statusInicial,mesIni
   // 1. A Fazer (produzir) | 2. Atrasado | 3. Em Transporte | 4. Pedido Feito
   // 5. Entregue com saldo pendente (cobrar) | 6. Concluído (entregue + pago)
   const prioridade=(p)=>{
-    if(p.status==="Chegou"||isAtrasado(p))return 1;
-    if(p.status==="Reservado"||p.status==="Confirmado")return 2;
+    if(isAtrasado(p))return 1;
+    if(p.status==="A Fazer")return 2;
     if(p.status==="Em transporte")return 3;
-    if(p.status==="Comprado")return 4;
     const sb=r((p.precoVenda||0)-(p.valorRecebido||0));
     if(p.status==="Entregue"&&sb>0)return 5;
     return 6; // concluído

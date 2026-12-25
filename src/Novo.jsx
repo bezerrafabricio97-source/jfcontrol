@@ -1,7 +1,7 @@
 // Telas acrescentadas ao app: Hoje, Captação, Lote, Contagem do caixa e Regras.
 import { useState } from "react";
 import { valorRetirada, resumoHoje, lote, caixaAtual, podeRetirar, sobra, funil, contatosDaSemana } from "./lib/regras";
-import { mudarStatus, ETAPAS, ORIGENS, origemCurta } from "./lib/modelo";
+import { mudarStatus, comCusto, ETAPAS, ORIGENS, origemCurta } from "./lib/modelo";
 import { mensagem, linkWhats } from "./lib/mensagens";
 import { hoje, isoLocal } from "./lib/datas";
 import { r, isCancelado, isEstoque, aReceber } from "./lib/calculos";
@@ -36,7 +36,7 @@ export function PageHoje({ db, setDb, onNavigate }) {
   const depois = d => d > isoLocal(new Date());
   const agendadas = db.pedidos.filter(p => !isCancelado(p) && !isEstoque(p)).flatMap(p => [
     ...(aReceber(p) > 0 && depois(p.combinadoAte) ? [{ p, campo: CAMPO.cobranca, data: p.combinadoAte, rotulo: `saldo de ${brl(aReceber(p))}`, botao: "Cobrar hoje" }] : []),
-    ...(p.status === "Reservado" && depois(p.entradaAte) ? [{ p, campo: CAMPO.confirma, data: p.entradaAte, rotulo: "entrada de 50%", botao: "Confirmar hoje" }] : []),
+    ...(p.status === "A Fazer" && depois(p.entradaAte) ? [{ p, campo: CAMPO.confirma, data: p.entradaAte, rotulo: "entrada de 50%", botao: "Confirmar hoje" }] : []),
   ]).sort((a, b) => a.data.localeCompare(b.data));
   const agir = a => {
     if (a.ir === "revisao") return setRev({ vendeu: "", travou: "", proximo: "" });
@@ -121,8 +121,9 @@ export function CartaoLote({ db, setDb }) {
     const semEntrada = l.grupo.filter(p => (Number(p.valorRecebido) || 0) < r((p.precoVenda || 0) * (p.qtd || 1) / 2)).length;
     if (!window.confirm(`Fazer o lote com ${l.grupo.length} pedido(s)?${semEntrada ? ` Atenção: ${semEntrada} sem entrada de 50%.` : ""} O custo sai do caixa.`)) return;
     const ids = new Set(l.grupo.map(p => p.id)), num_ = l.feitos.length + 1;
-    const custo = r(l.grupo.reduce((a, p) => a + (Number(p.custoProduto) || 0) * (p.qtd || 1), 0));
-    setDb(d => ({ ...d, nextId: d.nextId + 1, pedidos: d.pedidos.map(p => ids.has(p.id) ? { ...mudarStatus(p, "Comprado"), loteNum: num_ } : p),
+    const comprar = p => comCusto(mudarStatus(p, "Em transporte"));
+    const custo = r(l.grupo.reduce((a, p) => a + comprar(p).custoProduto * (p.qtd || 1), 0));
+    setDb(d => ({ ...d, nextId: d.nextId + 1, pedidos: d.pedidos.map(p => ids.has(p.id) ? { ...comprar(p), loteNum: num_ } : p),
       caixa: [...d.caixa, { id: d.nextId + 1, data: hoje(), registradoEm: new Date().toISOString(), tipo: "Saída", categoria: "Produto / Estoque", descricao: `Compra do Lote ${num_}`, valor: custo, jaNoPedido: true }] }));
   };
   return <div style={{ ...cartao, marginTop: 16 }}>
