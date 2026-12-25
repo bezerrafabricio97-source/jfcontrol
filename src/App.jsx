@@ -822,7 +822,7 @@ function Alert({type,children}){
 function FormPedido({inicial,produtos,onSave,onClose}){
   const vz={data:hoje(),cliente:"",telefone:"",captacao:"",time:"",ano:new Date().getFullYear(),
     uniforme:"Uniforme 1",tamanho:"M",qtd:1,paraEstoque:false,vendaEstoque:false,produtoEstoqueId:null,
-    precoVenda:0,valorRecebido:0,custoProduto:41,custoTaxa:34,status:"Reservado",obs:""};
+    precoVenda:0,valorRecebido:0,custoProduto:46,custoTaxa:34,status:"Reservado",obs:""};
   const [f,setF]=useState(inicial?{...vz,...inicial}:vz);
   const s=(k,v)=>setF(p=>({...p,[k]:v}));const n=(k,v)=>s(k,parseFloat(v)||0);
   const fill=t=>{const pd=produtos.find(x=>x.time===t);
