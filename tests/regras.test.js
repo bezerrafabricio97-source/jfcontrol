@@ -1,5 +1,5 @@
 import { test, expect } from "vitest";
-import { migrar, pagar, mudarStatus, dbVazio } from "../src/lib/modelo";
+import { migrar, pagar, mudarStatus, dbVazio, aoSalvar } from "../src/lib/modelo";
 import { caixaAtual, lote, podeRetirar, resumoHoje, vencido, metaDoMes, entradaPendente } from "../src/lib/regras";
 import { linkWhats } from "../src/lib/mensagens";
 
@@ -12,15 +12,15 @@ test("migração só acrescenta e é estável", () => {
   const d = migrar(antigo());
   expect(d.ecossistema).toEqual({ x: 1 });
   expect(d.tarefas).toEqual([1, 2]);
-  expect(d.pedidos.map(p => [p.status, p.statusAntigo])).toEqual([["Confirmado", "A Fazer"], ["Entregue", "Entregue"]]);
+  expect(d.pedidos.map(p => [p.status, p.statusAntigo])).toEqual([["A Fazer", "A Fazer"], ["Entregue", "Entregue"]]);
   expect(d.pedidos[0].clienteId).toBe(1);
   expect(d.clientes).toHaveLength(2);
   expect(migrar(d).pedidos).toEqual(d.pedidos);
 });
 test("entrada de 50% confirma a reserva", () => {
-  const p = { status: "Reservado", precoVenda: 159.97, pagamentos: [] };
-  expect(pagar(p, 50).status).toBe("Reservado");
-  expect(pagar(p, 79.99).status).toBe("Confirmado");
+  const p = { status: "A Fazer", precoVenda: 159.97, pagamentos: [] };
+  expect(pagar(p, 50).status).toBe("A Fazer");
+  expect(pagar(p, 79.99).status).toBe("A Fazer");
   expect(mudarStatus(p, "Entregue", "2027-01-02").entregueEm).toBe("2027-01-02");
 });
 test("caixa parte do saldo contado", () => {
@@ -59,8 +59,16 @@ test("link do WhatsApp com DDI", () => {
 
 test("entrada de 50% arquivada só volta na data", () => {
   const dia = new Date(2026, 11, 25);
-  expect(entradaPendente({ status: "Reservado" }, dia)).toBe(true);
-  expect(entradaPendente({ status: "Reservado", entradaAte: "2027-01-05" }, dia)).toBe(false);
-  expect(entradaPendente({ status: "Reservado", entradaAte: "2026-12-25" }, dia)).toBe(true);
-  expect(entradaPendente({ status: "Confirmado" }, dia)).toBe(false);
+  expect(entradaPendente({ status: "A Fazer", precoVenda: 100 }, dia)).toBe(true);
+  expect(entradaPendente({ status: "A Fazer", precoVenda: 100, entradaAte: "2027-01-05" }, dia)).toBe(false);
+  expect(entradaPendente({ status: "A Fazer", precoVenda: 100, entradaAte: "2026-12-25" }, dia)).toBe(true);
+  expect(entradaPendente({ status: "Em transporte", precoVenda: 100 }, dia)).toBe(false);
+});
+
+test("três status e custo só depois da compra", () => {
+  const d = migrar({ ...dbVazio(), modelo: 3, pedidos: ["Confirmado", "Comprado", "Cancelado"].map((status, id) => ({ id, status })) });
+  expect(d.pedidos.map(p => p.status)).toEqual(["A Fazer", "Em transporte", "Cancelado"]);
+  const novo = aoSalvar(null, { status: "A Fazer", custoProduto: 0, custoTaxa: 0, precoVenda: 160 });
+  expect(novo.custoProduto).toBe(0);
+  expect(aoSalvar(novo, { ...novo, status: "Em transporte" })).toMatchObject({ custoProduto: 46, custoTaxa: 34 });
 });
