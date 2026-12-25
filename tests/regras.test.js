@@ -1,6 +1,6 @@
 import { test, expect } from "vitest";
 import { migrar, pagar, mudarStatus, dbVazio } from "../src/lib/modelo";
-import { caixaAtual, lote, podeRetirar, resumoHoje, vencido, metaDoMes } from "../src/lib/regras";
+import { caixaAtual, lote, podeRetirar, resumoHoje, vencido, metaDoMes, entradaPendente } from "../src/lib/regras";
 import { linkWhats } from "../src/lib/mensagens";
 
 const dia = new Date(2027, 0, 9, 12);
@@ -55,4 +55,12 @@ test("lote conta só quem pagou; vencidos e ações do dia", () => {
 });
 test("link do WhatsApp com DDI", () => {
   expect(linkWhats("(71) 90000-0000", "oi")).toBe("https://wa.me/5571900000000?text=oi");
+});
+
+test("entrada de 50% arquivada só volta na data", () => {
+  const dia = new Date(2026, 11, 25);
+  expect(entradaPendente({ status: "Reservado" }, dia)).toBe(true);
+  expect(entradaPendente({ status: "Reservado", entradaAte: "2027-01-05" }, dia)).toBe(false);
+  expect(entradaPendente({ status: "Reservado", entradaAte: "2026-12-25" }, dia)).toBe(true);
+  expect(entradaPendente({ status: "Confirmado" }, dia)).toBe(false);
 });
