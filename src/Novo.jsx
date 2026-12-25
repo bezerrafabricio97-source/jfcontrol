@@ -30,15 +30,20 @@ export function PageHoje({ db, setDb, onNavigate }) {
   const daqui = dias => { const d = new Date(); d.setDate(d.getDate() + dias); return isoLocal(d); };
   const [data, setData] = useState(daqui(30));
   const abrirAdiar = id => { setAdiando(id); setData(daqui(30)); };
-  const marcarData = (id, quando) => { setDb(d => ({ ...d, pedidos: d.pedidos.map(p => p.id === id ? { ...p, combinadoAte: quando } : p) })); setAdiando(null); };
-  const agendadas = db.pedidos.filter(p => !isCancelado(p) && !isEstoque(p) && aReceber(p) > 0 && p.combinadoAte > isoLocal(new Date()))
-    .sort((a, b) => a.combinadoAte.localeCompare(b.combinadoAte));
+  // Cobrança do saldo e entrada de 50% têm datas separadas.
+  const CAMPO = { cobranca: "combinadoAte", confirma: "entradaAte" };
+  const marcarData = (id, campo, quando) => { setDb(d => ({ ...d, pedidos: d.pedidos.map(p => p.id === id ? { ...p, [campo]: quando } : p) })); setAdiando(null); };
+  const depois = d => d > isoLocal(new Date());
+  const agendadas = db.pedidos.filter(p => !isCancelado(p) && !isEstoque(p)).flatMap(p => [
+    ...(aReceber(p) > 0 && depois(p.combinadoAte) ? [{ p, campo: CAMPO.cobranca, data: p.combinadoAte, rotulo: `saldo de ${brl(aReceber(p))}`, botao: "Cobrar hoje" }] : []),
+    ...(p.status === "Reservado" && depois(p.entradaAte) ? [{ p, campo: CAMPO.confirma, data: p.entradaAte, rotulo: "entrada de 50%", botao: "Confirmar hoje" }] : []),
+  ]).sort((a, b) => a.data.localeCompare(b.data));
   const agir = a => {
     if (a.ir === "revisao") return setRev({ vendeu: "", travou: "", proximo: "" });
     if (a.mensagem) {
       const p = db.pedidos.find(x => x.id === a.pedidoId), c = db.clientes.find(x => x.id === p.clienteId);
       abrir(c?.telefone || p.telefone, mensagem(a.mensagem, p));
-      if (a.mensagem === "cobranca") abrirAdiar(p.id);
+      if (CAMPO[a.mensagem]) abrirAdiar(p.id + a.mensagem);
       if (a.mensagem === "posvenda") setDb(d => ({ ...d, pedidos: d.pedidos.map(x => x.id === p.id ? { ...x, posVendaEm: hoje() } : x) }));
       return;
     }
@@ -55,16 +60,16 @@ export function PageHoje({ db, setDb, onNavigate }) {
     <div style={cartao}><div style={titulo}>O que fazer hoje</div>
       {h.acoes.length === 0 && <p style={{ color: "#6b7280" }}>Nada pendente.</p>}
       {h.acoes.map((a, i) => <div key={i} style={{ ...linha, flexWrap: "wrap", gap: 8 }}><div style={{ flex: 1, minWidth: 180 }}><b>{a.titulo}</b><div style={{ fontSize: 12.5, color: "#6b7280" }}>{a.detalhe}</div></div>
-        {a.mensagem === "cobranca" && <button style={{ ...btn, background: "#fff", color: VINHO, border: `1px solid ${VINHO}` }} onClick={() => abrirAdiar(a.pedidoId)}>Cobrar em outra data</button>}
+        {CAMPO[a.mensagem] && <button style={{ ...btn, background: "#fff", color: VINHO, border: `1px solid ${VINHO}` }} onClick={() => abrirAdiar(a.pedidoId + a.mensagem)}>{a.mensagem === "cobranca" ? "Cobrar" : "Confirmar"} em outra data</button>}
         <button style={btn} onClick={() => agir(a)}>{a.botao}</button>
-        {a.mensagem === "cobranca" && adiando === a.pedidoId && <div style={{ width: "100%", display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+        {CAMPO[a.mensagem] && adiando === a.pedidoId + a.mensagem && <div style={{ width: "100%", display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
           <span style={{ fontSize: 13 }}>Lembrar de novo em</span>
-          <input type="date" style={entrada} aria-label="Nova data de cobrança" min={daqui(1)} value={data} onChange={e => setData(e.target.value)} />
-          <button style={btn} onClick={() => data > isoLocal(new Date()) && marcarData(a.pedidoId, data)}>Guardar data</button></div>}
+          <input type="date" style={entrada} aria-label="Nova data" min={daqui(1)} value={data} onChange={e => setData(e.target.value)} />
+          <button style={btn} onClick={() => data > isoLocal(new Date()) && marcarData(a.pedidoId, CAMPO[a.mensagem], data)}>Guardar data</button></div>}
       </div>)}
-      {agendadas.length > 0 && <details style={{ marginTop: 12 }}><summary style={{ cursor: "pointer", fontWeight: 700 }}>Cobranças agendadas ({agendadas.length})</summary>
-        {agendadas.map(p => <div key={p.id} style={linha}><div style={{ flex: 1 }}><b>{p.cliente}</b> · {brl(aReceber(p))}<div style={{ fontSize: 12.5, color: "#6b7280" }}>volta em {p.combinadoAte.split("-").reverse().join("/")}</div></div>
-          <button style={{ ...btn, background: "#fff", color: VINHO, border: `1px solid ${VINHO}` }} onClick={() => marcarData(p.id, isoLocal(new Date()))}>Cobrar hoje</button></div>)}
+      {agendadas.length > 0 && <details style={{ marginTop: 12 }}><summary style={{ cursor: "pointer", fontWeight: 700 }}>Arquivadas com data ({agendadas.length})</summary>
+        {agendadas.map(x => <div key={x.p.id + x.campo} style={linha}><div style={{ flex: 1 }}><b>{x.p.cliente}</b> · {x.rotulo}<div style={{ fontSize: 12.5, color: "#6b7280" }}>volta em {x.data.split("-").reverse().join("/")}</div></div>
+          <button style={{ ...btn, background: "#fff", color: VINHO, border: `1px solid ${VINHO}` }} onClick={() => marcarData(x.p.id, x.campo, isoLocal(new Date()))}>{x.botao}</button></div>)}
       </details>}
     </div>
     {rev && <div style={cartao}><div style={titulo}>Revisão da semana</div>
