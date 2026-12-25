@@ -20,7 +20,7 @@ const LOTE_DESDE = "2026-12-21";
 // Fila do próximo lote: pedidos novos ainda não comprados. O lote fecha com "loteMin" peças.
 export function lote(db) {
   const tam = db.regras.loteMin;
-  const fila = vendas(db).filter(p => ["Reservado", "Confirmado"].includes(p.status) && String(p.data) >= (db.regras.loteDesde || LOTE_DESDE))
+  const fila = vendas(db).filter(p => p.status === "A Fazer" && String(p.data) >= (db.regras.loteDesde || LOTE_DESDE))
     .sort((a, b) => String(a.data).localeCompare(String(b.data)) || a.id - b.id);
   const grupo = [];
   let vagas = 0;
@@ -57,7 +57,8 @@ export const vencido = (p, hoje = new Date()) => {
 
 // Reserva sem os 50%: com data combinada, só volta a lembrar no próprio dia.
 export const entradaPendente = (p, hoje = new Date()) =>
-  p.status === "Reservado" && !(p.entradaAte > isoLocal(hoje));
+  p.status === "A Fazer" && !(p.entradaAte > isoLocal(hoje))
+  && (Number(p.valorRecebido) || 0) < r(valorVenda(p) / 2);
 
 export function funil(db, c) {
   const n = db.pedidos.filter(p => p.clienteId === c.id && !isCancelado(p)).length;
@@ -75,14 +76,13 @@ export function resumoHoje(db, hoje = new Date()) {
   const add = (prioridade, titulo, detalhe, botao, ir, extra) => acoes.push({ prioridade, titulo, detalhe, botao, ir, ...extra });
   if (cx === null) add(0, "Conte o dinheiro do caixa", "Sem isso o app não sabe o seu saldo real.", "Informar saldo", "financeiro");
   atrasadas.forEach(p => add(1, `Cobrar ${p.cliente}`, `Falta receber ${aReceber(p).toFixed(2).replace(".", ",")} (${p.time || "pedido"}).`, "Abrir mensagem", "pedidos", { pedidoId: p.id, mensagem: "cobranca" }));
-  vendas(db).filter(p => p.status === "Chegou").forEach(p => add(2, `Entregar para ${p.cliente}`, "A camisa chegou.", "Abrir mensagem", "pedidos", { pedidoId: p.id, mensagem: "chegou" }));
   const ret = podeRetirar(db, hoje);
   if (ret.pode) add(1, `Retirar R$ ${ret.valor}`, "Hoje é dia 1.", "Ir ao caixa", "financeiro");
   if (!l.faltam) add(2, "Fazer o lote", `${g.loteMin} pedidos prontos.`, "Ver lote", "pedidos");
   vendas(db).filter(p => entradaPendente(p, hoje)).forEach(p => add(3, `Confirmar entrada de ${p.cliente}`, `Reserva sem 50% pago (${p.time || "pedido"}).`, "Abrir mensagem", "pedidos", { pedidoId: p.id, mensagem: "confirma" }));
   vendas(db).filter(p => p.status === "Entregue" && p.entregueEm && !p.posVendaEm && diasDesde(p.entregueEm, hoje) >= 3 && diasDesde(p.entregueEm, hoje) <= 30)
     .forEach(p => add(4, `Pós-venda: ${p.cliente}`, "Pergunte se serviu e peça indicação.", "Abrir mensagem", "pedidos", { pedidoId: p.id, mensagem: "posvenda" }));
-  vendas(db).filter(p => ["Comprado", "Em transporte"].includes(p.status) && diasDesde(p.data, hoje) > 60)
+  vendas(db).filter(p => p.status === "Em transporte" && diasDesde(p.data, hoje) > 60)
     .forEach(p => add(2, `Prazo estourado: ${p.cliente}`, "Passou de 60 dias. Avise o cliente.", "Abrir mensagem", "pedidos", { pedidoId: p.id, mensagem: "atraso" }));
   if (!db.revisoes?.some(x => x.data >= semIni(hoje))) add(6, "Revisão da semana (2 minutos)", "O que vendeu, o que travou e o próximo passo.", "Fazer revisão", "revisao");
   acoes.sort((a, b) => a.prioridade - b.prioridade);
