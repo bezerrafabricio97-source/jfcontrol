@@ -188,3 +188,27 @@ export function CartaoRegras({ db, setDb }) {
     <button style={btn} onClick={() => setDb(d => ({ ...d, regras: { ...d.regras, ...Object.fromEntries(Object.keys(CAMPOS).map(k => [k, num(f[k])])) } }))}>Salvar regras</button>
     <p style={{ fontSize: 12, color: "#6b7280" }}>Volume 2027 (jan–dez): {db.regras.plano2027.join(", ")}.</p></div>;
 }
+
+// Quem deve, quanto e quando paga. A data é a mesma usada pela cobrança no Hoje.
+export function Devedores({ db, setDb }) {
+  const grupos = new Map();
+  db.pedidos.filter(p => aReceber(p) > 0).forEach(p => {
+    const k = p.clienteId || String(p.cliente).trim().toLowerCase();
+    if (!grupos.has(k)) grupos.set(k, { k, nome: String(p.cliente).trim(), itens: [] });
+    grupos.get(k).itens.push(p);
+  });
+  const lista = [...grupos.values()].map(g => ({ ...g, total: r(g.itens.reduce((a, p) => a + aReceber(p), 0)),
+    data: g.itens.map(p => p.combinadoAte).filter(Boolean).sort()[0] || "" }))
+    .sort((a, b) => (a.data || "9999").localeCompare(b.data || "9999") || b.total - a.total);
+  const marcar = (g, data) => { const ids = new Set(g.itens.map(p => p.id)); setDb(d => ({ ...d, pedidos: d.pedidos.map(p => ids.has(p.id) ? { ...p, combinadoAte: data } : p) })); };
+  const cobrar = g => {
+    const c = db.clientes.find(x => x.id === g.itens[0].clienteId);
+    abrir(c?.telefone || g.itens[0].telefone, `Oi, ${g.nome.split(" ")[0]}! Tudo bem? Passando para lembrar do saldo de ${brl(g.total)}. Pode ser por Pix?`);
+  };
+  if (!lista.length) return <p style={{ color: "#6b7280", margin: "14px 0 0" }}>Ninguém devendo.</p>;
+  return <div style={{ marginTop: 14 }}>{lista.map(g => <div key={g.k} style={{ ...linha, flexWrap: "wrap" }}>
+    <div style={{ flex: 1, minWidth: 180 }}><b>{g.nome}</b> · <b style={{ color: "#b45309" }}>{brl(g.total)}</b>
+      <div style={{ fontSize: 12.5, color: "#6b7280" }}>{g.itens.map(p => `${String(p.time || "pedido").trim()} ${p.tamanho || ""}`.trim()).join(", ")}</div></div>
+    <label style={{ fontSize: 12, color: "#6b7280" }}>Paga em <input type="date" style={entrada} value={g.data} onChange={e => marcar(g, e.target.value)} /></label>
+    <button style={btn} onClick={() => cobrar(g)}>Cobrar</button></div>)}</div>;
+}

@@ -5,7 +5,7 @@ import { r, isEstoque, lucroPedido, aReceber, totaisDoMes, estoque, ajustarEstoq
 import { DB_KEY, carregar, salvar } from "./lib/armazenamento";
 import logoT11 from "./assets/logo-t11.png";
 import { migrar, aoSalvar } from "./lib/modelo";
-import { PageHoje, PageCaptacao, PageNotas, CartaoLote, CartaoCaixaReal, CartaoRegras, MetaCaixa } from "./Novo";
+import { PageHoje, PageCaptacao, PageNotas, CartaoLote, CartaoCaixaReal, CartaoRegras, MetaCaixa, Devedores } from "./Novo";
 import { PaginaBackup, TelaErroDados, TelaAcesso, temSenha, ultimoBackup } from "./Protecao";
 
 const TAMANHOS = ["P","M","G","GG","XGG"];
@@ -1462,6 +1462,7 @@ function PageCentralWork({db,setDb,onNavigate}){
   );
 }
 function PageDashboard({db,setDb,onNavigate}){
+  const [verDevedores,setVerDevedores]=useState(false);
   const [mesSel,setMesSel]=useState(mesAtual());
   const meses=useMemo(()=>{const s=new Set(db.pedidos.map(p=>p.data?.slice(0,7)).filter(Boolean));s.add(mesAtual());return[...s].sort().reverse();},[db.pedidos]);
   const pm=db.pedidos.filter(p=>p.data?.startsWith(mesSel)&&!isEstoque(p));
@@ -1610,7 +1611,10 @@ function PageDashboard({db,setDb,onNavigate}){
       <div style={{background:"#fff",border:"1px solid #e5e7eb",borderRadius:12,padding:"20px 24px"}}>
         <div style={{fontSize:12,fontWeight:800,color:"#6b7280",textTransform:"uppercase",
           letterSpacing:"0.4px",marginBottom:10}}>💰 Total a Receber</div>
-        <div style={{fontSize:34,fontWeight:900,color:aReceberTotal>0?"#ca8a04":"#16a34a",
+        <button type="button" aria-expanded={verDevedores} onClick={()=>setVerDevedores(v=>!v)}
+          style={{float:"right",marginTop:-28,background:"none",border:"none",color:"#5c1c2d",fontWeight:700,fontSize:13,cursor:"pointer"}}>
+          {verDevedores?"Fechar ▲":"Ver quem deve ▼"}</button>
+        <div onClick={()=>setVerDevedores(v=>!v)} style={{cursor:"pointer",fontSize:34,fontWeight:900,color:aReceberTotal>0?"#ca8a04":"#16a34a",
           lineHeight:1,marginBottom:14}}>{brl(aReceberTotal)}</div>
         <div style={{display:"flex",gap:28,flexWrap:"wrap",alignItems:"center"}}>
           <div>
@@ -1623,6 +1627,7 @@ function PageDashboard({db,setDb,onNavigate}){
           </div>
           <div style={{fontSize:11,color:"#b0aeb6",marginLeft:"auto"}}>Toda a operação</div>
         </div>
+        {verDevedores&&<Devedores db={db} setDb={setDb}/>}
       </div>
 
       {/* Metas */}
